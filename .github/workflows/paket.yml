@@ -17,9 +17,9 @@ jobs:
       - name: Werkzeuge
         run: pacman -Syu --noconfirm git rust pkgconf libpulse pipewire-pulse python libglvnd libxkbcommon xdg-utils github-cli
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target
           key: arch-${{ hashFiles('Cargo.lock') }}
@@ -43,7 +43,7 @@ jobs:
           pacman -U --noconfirm fertig/*.pkg.tar.zst
           stream-xl --version
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: stream-xl
           path: fertig/
