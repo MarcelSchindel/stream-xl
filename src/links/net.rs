@@ -102,6 +102,7 @@ pub fn explain(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::ConnectionRefused => "nicht erreichbar, läuft das Programm?".into(),
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "antwortet nicht".into(),
+        _ if ["HTTP error", "WebSocket protocol error"].iter().any(|t| e.to_string().starts_with(t)) => "unter dieser Adresse antwortet etwas anderes, bitte Adresse und Port prüfen".into(),
         _ => e.to_string(),
     }
 }

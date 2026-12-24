@@ -79,7 +79,9 @@ fn icon(link: &str) -> &'static str {
             "scene" => "★",
             "cover" => "≡",
             "media_player" => "♪",
-            _ => "⏻",
+            "script" | "automation" => "▶",
+            "button" | "input_button" => "◉",
+            _ => "I/O",
         },
         ("twitch", "clip") => "CLP",
         ("twitch", "marker") => "◆",
@@ -114,7 +116,17 @@ pub fn triggers(info: &Info) -> Vec<(&'static str, Vec<String>)> {
             list.extend(info.inputs.iter().map(|s| format!("obs:input:{s}")));
             list.extend(info.sources.iter().map(|(s, q)| format!("obs:show:{s}|{q}")));
         } else if n == "home" {
-            list.extend(info.entities.iter().map(|e| format!("home:{}", e.0)));
+            const KINDS: [(&str, &[&str]); 9] = [
+                ("Licht", &["light"]), ("Szenen", &["scene"]), ("Schalter", &["switch", "input_boolean"]), ("Medienplayer", &["media_player"]), ("Rollläden", &["cover"]),
+                ("Lüfter und Klima", &["fan", "humidifier"]), ("Knöpfe", &["button", "input_button"]), ("Skripte", &["script"]), ("Automationen", &["automation"]),
+            ];
+            for (group, kinds) in KINDS {
+                let list: Vec<String> = info.entities.iter().filter(|e| e.0.split('.').next().is_some_and(|k| kinds.contains(&k))).map(|e| format!("home:{}", e.0)).collect();
+                if !list.is_empty() {
+                    out.push((group, list));
+                }
+            }
+            continue;
         }
         out.push((title(n), list));
     }
@@ -297,6 +309,17 @@ impl App {
             Err(e) => self.say(format!("Zugangsdaten nicht gespeichert: {e}")),
         }
     }
+}
+
+/// Aufklappbare Gruppe. Lange Listen sind anfangs zu, bei einer Suche ist alles offen.
+pub fn fold(ui: &mut Ui, group: &str, count: usize, searching: bool, add: impl FnOnce(&mut Ui)) {
+    card(ui, |ui| {
+        let text = RichText::new(format!("{group}  ({count})")).font(super::semi(14.0));
+        egui::CollapsingHeader::new(text).id_salt((group, searching)).default_open(searching || count <= 12).show_unindented(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            add(ui);
+        });
+    });
 }
 
 pub fn hint(ui: &mut Ui) {

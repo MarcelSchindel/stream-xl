@@ -9,14 +9,11 @@ use std::time::{Duration, Instant};
 /// Schloesser und Alarmanlagen fehlen absichtlich
 const KINDS: [&str; 12] = ["light", "switch", "scene", "script", "input_boolean", "fan", "cover", "media_player", "automation", "button", "input_button", "humidifier"];
 
+/// Aus dem Browser kopierte Adressen enthalten oft noch die Seite, gebraucht wird nur der Anfang
 pub fn url(text: &str) -> String {
-    let t = text.trim().trim_end_matches('/');
-    let t = match t.split_once("://") {
-        Some(("https" | "wss", rest)) => format!("wss://{rest}"),
-        Some((_, rest)) => format!("ws://{rest}"),
-        None => format!("ws://{t}"),
-    };
-    if t.ends_with("/api/websocket") { t } else { format!("{t}/api/websocket") }
+    let (scheme, rest) = text.trim().split_once("://").unwrap_or(("http", text.trim()));
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    format!("{}://{host}/api/websocket", if matches!(scheme, "https" | "wss") { "wss" } else { "ws" })
 }
 
 pub fn value(state: &Json) -> Value {
@@ -66,6 +63,8 @@ fn session(desk: &mut Desk, access: &Home, used: &mut BTreeSet<String>) -> Resul
     let mut ws = ok!(Ws::connect(&url(&access.url)));
     let mut nr = 0u64;
     let mut states = 0u64;
+    // Von Home Assistant als Einstellung, Diagnose oder versteckt gekennzeichnet
+    let mut minor: BTreeSet<String> = BTreeSet::new();
     let mut ready = false;
     let mut heard = Instant::now();
     let mut pinged = Instant::now();
@@ -83,16 +82,24 @@ fn session(desk: &mut Desk, access: &Home, used: &mut BTreeSet<String>) -> Resul
                 "auth_invalid" => return Ok(Err(io::Error::other("auth"))),
                 "auth_ok" => {
                     ready = true;
-                    nr = 2;
-                    states = 1;
-                    ok!(ws.send(&json!({ "id": 1, "type": "get_states" })));
-                    ok!(ws.send(&json!({ "id": 2, "type": "subscribe_events", "event_type": "state_changed" })));
+                    nr = 3;
+                    states = 2;
+                    ok!(ws.send(&json!({ "id": 1, "type": "config/entity_registry/list_for_display" })));
+                    ok!(ws.send(&json!({ "id": 2, "type": "get_states" })));
+                    ok!(ws.send(&json!({ "id": 3, "type": "subscribe_events", "event_type": "state_changed" })));
+                }
+                "result" if m["id"] == 1 => {
+                    let list = m["result"]["entities"].as_array().into_iter().flatten();
+                    minor = list.filter(|e| !e["ec"].is_null() || e["hb"] == true).filter_map(|e| e["ei"].as_str().map(Into::into)).collect();
                 }
                 "result" if m["id"].as_u64() == Some(states) => {
                     let mut list = Vec::new();
                     for s in m["result"].as_array().into_iter().flatten() {
                         let Some(id) = s["entity_id"].as_str().filter(|id| KINDS.contains(&id.split('.').next().unwrap_or(""))) else { continue };
                         desk.put(id, value(s));
+                        if minor.contains(id) && !used.contains(&format!("home:{id}")) {
+                            continue;
+                        }
                         list.push((id.to_string(), s["attributes"]["friendly_name"].as_str().unwrap_or(id).to_string()));
                     }
                     list.sort_by_key(|e| e.1.to_lowercase());
@@ -183,6 +190,8 @@ mod tests {
     #[test]
     fn addresses_and_states() {
         assert_eq!(url("homeassistant.local:8123"), "ws://homeassistant.local:8123/api/websocket");
+        assert_eq!(url("http://10.0.0.14/home/overview"), "ws://10.0.0.14/api/websocket");
+        assert_eq!(url("https://ha.example.org/lovelace?edit=1#x"), "wss://ha.example.org/api/websocket");
         assert_eq!(url("https://ha.example.org/"), "wss://ha.example.org/api/websocket");
         let v = value(&json!({ "entity_id": "light.x", "state": "on", "attributes": { "brightness": 51 } }));
         assert_eq!(v, Value { volume: 2000, off: false, active: true });
