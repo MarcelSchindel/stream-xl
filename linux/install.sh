@@ -20,6 +20,7 @@ if [ "${1:-}" = uninstall ]; then
   [ -f "$APP/hercules-audio.sh" ] && bash "$APP/hercules-audio.sh" remove || true
   rm -f "$APP/hercules-audio.sh" "$APP/hercules-test.sh" "$UNIT" "$DESK" "$ICON" "$BIN"
   rmdir "$APP" 2>/dev/null || true
+  [ -f "$HOME/.local/share/applications/hercules-stream.desktop" ] && sed -i '/^NoDisplay=true$/d' "$HOME/.local/share/applications/hercules-stream.desktop" || true
   systemctl --user daemon-reload
   sudo rm -f "$RULE"
   echo "Entfernt. Deine Konfiguration liegt noch in $CFG"
@@ -80,7 +81,13 @@ Icon=stream-xl
 StartupWMClass=stream-xl
 Terminal=false
 Categories=AudioVideo;Audio;Mixer;
+GenericName=Hercules Konfigurator
+Keywords=Hercules;Stream;Stream 200 XLR;Mixer;Pegel;
 D
+# Den Eintrag der alten Fassung nur ausblenden
+OLD="$HOME/.local/share/applications/hercules-stream.desktop"
+if [ -f "$OLD" ] && ! grep -q '^NoDisplay=' "$OLD"; then echo 'NoDisplay=true' >>"$OLD"; fi
+command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 
 echo "==> Tonkanaele"
 AUDIO_LOG="$(mktemp)"
