@@ -105,3 +105,33 @@ pub fn explain(e: &io::Error) -> String {
         _ => e.to_string(),
     }
 }
+
+/// Datei laden, Fortschritt in Prozent melden, SHA-256 zurueckgeben
+pub fn download(url: &str, path: &std::path::Path, progress: &dyn Fn(u8)) -> io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    const MOST: u64 = 200 << 20;
+    let config = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(15))).timeout_global(Some(Duration::from_secs(900)));
+    let agent: ureq::Agent = config.build().into();
+    let mut answer = agent.get(url).header("User-Agent", "stream-xl").call().map_err(|e| io::Error::other(format!("Laden fehlgeschlagen: {e}")))?;
+    let size = answer.body().content_length().unwrap_or(0);
+    let mut body = answer.body_mut().as_reader().take(MOST);
+    let mut file = std::fs::File::create(path)?;
+    let (mut hash, mut buf, mut done, mut told) = (Sha256::new(), vec![0; 1 << 16], 0u64, 0u8);
+    loop {
+        let n = body.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n])?;
+        hash.update(&buf[..n]);
+        done += n as u64;
+        let part = (done * 100).checked_div(size).unwrap_or(0).min(100) as u8;
+        if part != told {
+            told = part;
+            progress(part);
+        }
+    }
+    file.sync_all()?;
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}

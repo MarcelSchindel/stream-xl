@@ -35,7 +35,7 @@ sudo pacman -U stream-xl-x86_64.pkg.tar.zst
 ```
 
 **Stream XL** im Startmenü öffnen, fertig. Den Rest richtet die App beim ersten Start ein.
-Zum Aktualisieren dieselben zwei Zeilen noch einmal ausführen, deine Belegung bleibt.
+Neue Versionen meldet sie selbst und installiert sie auf Knopfdruck.
 
 <details>
 <summary>Entfernen, selbst bauen</summary>

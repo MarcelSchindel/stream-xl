@@ -268,6 +268,8 @@ impl<'de> Deserialize<'de> for Actions {
 }
 
 // ---------------------------------------------------------------- Felder
+fn yes() -> bool { true }
+fn is_yes(v: &bool) -> bool { *v }
 fn white() -> Color { Color([0xF8, 0xFC, 0xF8]) }
 fn blue() -> Color { Color([0x40, 0xA0, 0xF8]) }
 fn gray() -> Color { Color([0x60; 3]) }
@@ -477,9 +479,12 @@ impl Default for Display {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    /// Darf die App auf GitHub nach neuen Versionen sehen?
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub updates: bool,
     #[serde(default)]
     pub display: Display,
     #[serde(default)]

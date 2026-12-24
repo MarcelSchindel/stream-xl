@@ -254,7 +254,8 @@ impl App {
                     if ui.button("Konfigurationsdatei öffnen").clicked() { self.command_line(ui.ctx(), "xdg-open", &[&self.path.to_string_lossy()], "Geöffnet"); }
                 });
             });
-            ui.label(soft(format!("Stream XL {}. Inoffizielles Projekt, nicht von Hercules.", env!("CARGO_PKG_VERSION"))));
+            self.update_card(ui);
+            ui.label(soft("Inoffizielles Projekt, nicht von Hercules."));
         });
     }
 

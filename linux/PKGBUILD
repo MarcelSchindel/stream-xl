@@ -1,12 +1,12 @@
 # Baut aus dem Quellcode dieses Repos: cd linux && makepkg -si
 pkgname=stream-xl
-pkgver=0.3.1
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Inoffizielle Linux-App fuer das Hercules Stream 200 XLR"
 arch=(x86_64)
 url="https://github.com/MarcelSchindel/stream-xl"
 license=(custom)
-depends=(gcc-libs glibc libpulse pipewire-pulse python libglvnd libxkbcommon xdg-utils)
+depends=(gcc-libs glibc libpulse pipewire-pulse python libglvnd libxkbcommon xdg-utils polkit)
 optdepends=('playerctl: Medientasten' 'libnotify: Meldungen von Twitch')
 makedepends=(cargo pkgconf)
 install=stream-xl.install

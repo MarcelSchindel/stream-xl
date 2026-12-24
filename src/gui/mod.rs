@@ -5,6 +5,7 @@ mod inspector;
 mod library;
 mod links;
 mod stage;
+mod update;
 
 use crate::audio::Snapshot;
 use crate::config::{self, Action, Config, Key, Knob, Look, Page, PageRef, Target};
@@ -48,6 +49,7 @@ pub mod sym {
     pub const TRASH: &str = "\u{e4a6}";
     pub const UNDO: &str = "\u{e038}";
     pub const REDO: &str = "\u{e036}";
+    pub const REFRESH: &str = "\u{e036}";
     pub const FOLDER: &str = "\u{e256}";
     pub const CLOSE: &str = "\u{e4f6}";
     pub const UP: &str = "\u{e13c}";
@@ -163,6 +165,8 @@ pub enum Note {
     Background(Option<usize>, PathBuf),
     Font(PathBuf),
     Message(String),
+    Update(update::State),
+    Installed,
 }
 
 pub struct App {
@@ -203,6 +207,8 @@ pub struct App {
     drag: Option<(Target, f32)>,
     started: bool,
     renewed: bool,
+    update: update::State,
+    searched: Option<Instant>,
 }
 
 pub fn run() -> Result<(), String> {
@@ -231,7 +237,7 @@ impl App {
             before: cfg.clone(),
             cfg, path, broken, client: Client::start(ctx.clone()), live: Live::default(), audio: Snapshot::default(), links: Default::default(), access: crate::links::Access::load(), view: View::Mixer, page: 0, seen_page: 0,
             pick: None, undo: vec![], redo: vec![], edited: None, group: None, backup: false, icons: HashMap::new(), icon_budget: 0, backs: HashMap::new(),
-            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None, started: false, renewed: false,
+            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None, started: false, renewed: false, update: Default::default(), searched: None,
         }
     }
 
@@ -373,6 +379,8 @@ impl App {
                 Note::Background(Some(p), f) => if let Some(page) = self.cfg.pages.get_mut(p) { page.background = Some(text(f)) },
                 Note::Font(f) => self.cfg.display.font = text(f),
                 Note::Message(m) => self.say(m),
+                Note::Update(s) => self.update = s,
+                Note::Installed => self.restart(),
             }
         }
     }
@@ -526,6 +534,7 @@ impl App {
                 ui.painter().circle_filled(r.center(), 4.0, color);
                 ui.label(soft(text));
             });
+            self.update_button(ui);
             if !self.client.online() && ui.button("Dienst starten").clicked() {
                 self.command_line(ui.ctx(), "systemctl", &["--user", "start", "stream-xl.service"], "Dienst gestartet");
             }
@@ -602,6 +611,7 @@ impl eframe::App for App {
         (self.live, self.audio, self.links) = self.client.state();
         links::learn(&self.links);
         self.first_steps(&ctx);
+        self.update_tick(&ctx);
         self.icon_budget = 16;
         if self.watch.changed() {
             self.programs = apps::installed();

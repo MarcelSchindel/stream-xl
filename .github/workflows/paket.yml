@@ -15,7 +15,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Werkzeuge
-        run: pacman -Syu --noconfirm git rust pkgconf libpulse pipewire-pulse python libglvnd libxkbcommon xdg-utils github-cli
+        run: pacman -Syu --noconfirm git rust pkgconf libpulse pipewire-pulse python libglvnd libxkbcommon xdg-utils polkit github-cli
 
       - uses: actions/checkout@v7
 
