@@ -119,6 +119,11 @@ impl App {
                     }
                 }
             }
+            // Der andere Mix als schwache Marke
+            if let Some(both) = self.mixes(&knob.target) {
+                let y = bottom - both[1 - live.mix.min(1)].clamp(0, FULL) as f32 / FULL as f32 * (bottom - top);
+                p.line_segment([at(mid - 15.0, y), at(mid + 15.0, y)], Stroke::new(1.2 * z, Color32::from_white_alpha(90)));
+            }
             if let Some(v) = value {
                 let part = v.clamp(0, FULL) as f32 / FULL as f32;
                 let y = bottom - part * (bottom - top);
@@ -212,10 +217,11 @@ impl App {
         ] {
             let b = self.extra(ui, &p, name, r, z);
             if name == "mix" {
-                for (icon, text, dx) in [(sym::USER, "Creator", -0.25), (sym::USERS, "Audience", 0.25)] {
+                for (nr, icon, text, dx) in [(0, sym::USER, "Creator", -0.25), (1, sym::USERS, "Audience", 0.25)] {
+                    let lit = live.connected && live.mix == nr;
                     let c = r.center() + vec2(r.width() * dx, 0.0);
-                    p.text(c - vec2(0.0, 7.0 * z), Align2::CENTER_CENTER, icon, FontId::proportional(20.0 * z), look::TEXT);
-                    p.text(c + vec2(0.0, 13.0 * z), Align2::CENTER_CENTER, text, FontId::proportional(9.0 * z), look::SOFT);
+                    p.text(c - vec2(0.0, 7.0 * z), Align2::CENTER_CENTER, icon, FontId::proportional(20.0 * z), if lit { look::ACCENT } else { look::SOFT });
+                    p.text(c + vec2(0.0, 13.0 * z), Align2::CENTER_CENTER, text, FontId::proportional(9.0 * z), if lit { look::TEXT } else { look::SOFT });
                 }
             } else {
                 let lit = name == "mute" && live.mute_all;
@@ -249,6 +255,14 @@ impl App {
             let r = Rect::from_min_size(pos + vec2(14.0, 10.0), g.size() + vec2(18.0, 12.0));
             p.rect(r, 7.0, look::RAISED, Stroke::new(1.0, look::ACCENT), StrokeKind::Inside);
             p.galley(r.min + vec2(9.0, 6.0), g, look::TEXT);
+        }
+    }
+
+    /// Lautstaerke in Creator und Audience. In der VM gibt es fuer Ausgaenge nur eine.
+    pub(super) fn mixes(&self, t: &Target) -> Option<[i32; 2]> {
+        match t {
+            Target::Hw(i) if self.live.connected && !(self.live.virtual_mode && *i >= 3) => Some([self.live.channels[*i].0, self.live.audience[*i].0]),
+            _ => None,
         }
     }
 

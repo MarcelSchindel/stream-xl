@@ -1,6 +1,6 @@
 //! Der Dienst: verbindet Geraet, Ton und Oberflaeche
 use crate::audio::{Audio, Snapshot, Tap};
-use crate::config::{self, Action, Actions, Config, Look, Meter, Target};
+use crate::config::{self, Action, Actions, Config, Look, Meter, StartMix, Target};
 use crate::device::Device;
 use crate::links::Links;
 use crate::ipc::{Command, Event, Live, Server};
@@ -57,6 +57,8 @@ struct Service {
     levels: [[u8; 2]; 4],
     taps: HashSet<Tap>,
     error: Option<String>,
+    linked: bool,
+    own_change: Option<Instant>,
 }
 
 
@@ -88,9 +90,35 @@ impl Service {
     fn get(&self, target: &Target) -> Option<(i32, bool)> {
         match self.resolve(target) {
             Target::None => None,
-            Target::Hw(i) => self.dev.as_ref().map(|_| (self.now.mixer[i].round() as i32, self.now.muted >> i & 1 == 1)),
+            Target::Hw(i) => self.dev.as_ref().map(|_| self.channel(i, self.now.mix)),
             Target::Link(l) => self.links.get(&l).map(|v| (v.volume, v.off)),
             t => self.audio.get(&t),
+        }
+    }
+
+    /// Lautstaerke und stumm eines Geraetekanals in einem der beiden Mixe
+    fn channel(&self, i: usize, mix: usize) -> (i32, bool) {
+        let i = i + 8 * mix;
+        (self.now.mixer[i].round() as i32, self.now.muted >> i & 1 == 1)
+    }
+
+    fn set_channel(&mut self, i: usize, mix: usize, value: i32) -> io::Result<()> {
+        let (_, muted) = self.channel(i, mix);
+        self.own_change = Some(Instant::now());
+        self.send(proto::MIXER, proto::volume(1 << (i + 8 * mix), value.clamp(0, FULL), muted))
+    }
+
+    /// Die Kette meldet das Geraet nicht, sie laesst sich aber daran erkennen, was ein Regler bewegt
+    fn notice_link(&mut self, i: usize) {
+        if self.own_change.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        let moved = |mix: usize| (self.now.mixer[i + 8 * mix] - self.last.mixer[i + 8 * mix]).abs() > 0.5;
+        let other = self.now.mixer[i + 8 * (1 - self.now.mix)];
+        if moved(0) && moved(1) {
+            self.linked = true;
+        } else if (moved(0) || moved(1)) && other > 0.5 && other < FULL as f32 - 0.5 {
+            self.linked = false;
         }
     }
 
@@ -121,10 +149,21 @@ impl Service {
     }
 
     fn set_volume(&mut self, target: &Target, value: i32) -> io::Result<()> {
-        let Some((_, muted)) = self.get(target) else { return Ok(()) };
+        if self.get(target).is_none() {
+            return Ok(());
+        }
         let value = value.clamp(0, FULL);
         match self.resolve(target) {
-            Target::Hw(i) => self.send(proto::MIXER, proto::volume(1 << i, value, muted)),
+            Target::Hw(i) => {
+                let mix = self.now.mix;
+                let step = value - self.channel(i, mix).0;
+                self.set_channel(i, mix, value)?;
+                if self.linked {
+                    let other = self.channel(i, 1 - mix).0;
+                    self.set_channel(i, 1 - mix, other + step)?;
+                }
+                Ok(())
+            }
             Target::Link(l) => {
                 self.links.set_volume(&l, value);
                 Ok(())
@@ -197,6 +236,13 @@ impl Service {
     }
 
     // ------------------------------------------------------------ Anzeige
+    fn choose_mix(&mut self, mix: usize) -> io::Result<()> {
+        if mix < 2 && self.dev.is_some() && self.now.mix != mix {
+            self.send(proto::MIXER, proto::active_mix(mix, self.now.route[0]))?;
+        }
+        Ok(())
+    }
+
     /// Ohne diese Begruessung bleibt das Geraet bei seinem Startbild
     fn wake(&mut self) -> io::Result<()> {
         if let Some(d) = &mut self.dev {
@@ -204,6 +250,11 @@ impl Service {
                 self.now = d.status()?;
             }
             self.last = self.now.clone();
+        }
+        self.linked = false;
+        match self.cfg.display.start_mix {
+            StartMix::Keep => {}
+            m => self.choose_mix((m == StartMix::Audience) as usize)?,
         }
         self.show_background(0x0A)?;
         self.send(proto::SYSTEM, proto::brightness(self.brightness as u32))?;
@@ -376,6 +427,9 @@ impl Service {
         }
         for (i, delta) in delta.into_iter().enumerate().filter(|(_, d)| *d != 0) {
             let knob = self.cfg.pages[self.page].knobs[i].clone();
+            if let (Target::Hw(c), true) = (&knob.target, self.code(i) < NO_TARGET) {
+                self.notice_link(*c);
+            }
             if knob.turns() {
                 self.turn[i] += delta;
                 while self.turn[i].abs() >= NOTCH {
@@ -398,6 +452,9 @@ impl Service {
         match command {
             Command::Volume(t, v) => self.set_volume(&t, v),
             Command::Mute(t, on) => self.set_mute(&t, on),
+            Command::MixVolume(i, mix, v) if i < 8 && mix < 2 && self.dev.is_some() => self.set_channel(i, mix, v),
+            Command::MixVolume(..) => Ok(()),
+            Command::Mix(m) => self.choose_mix(m),
             Command::Page(i) if i < self.cfg.pages.len() && i != self.page => self.show_page(i, false),
             Command::Page(_) => Ok(()),
             Command::MuteAll => self.toggle_all(),
@@ -465,8 +522,9 @@ impl Service {
             virtual_mode: self.virtual_mode,
             page: self.page,
             buttons: self.now.buttons,
-            channels: std::array::from_fn(|i| self.get(&Target::Hw(i)).unwrap_or_default()),
-            audience: std::array::from_fn(|i| (self.now.mixer[8 + i].round() as i32, self.now.muted >> (8 + i) & 1 == 1)),
+            mix: self.now.mix,
+            channels: std::array::from_fn(|i| self.channel(i, 0)),
+            audience: std::array::from_fn(|i| self.channel(i, 1)),
             headphone: self.now.headphone.round() as i32,
             knobs: std::array::from_fn(|i| self.get(&page.knobs[i].target)),
             keys: std::array::from_fn(|i| self.active(&page.keys[i].state)),
@@ -541,7 +599,7 @@ pub fn run() -> Result<(), String> {
         links: Links::start(cfg.links()),
         cfg, path, dev: None, audio, virtual_mode, page: 0, now: Status::default(), last: Status::default(), snap: Snapshot::default(),
         snap_version: 0, shown: Shown::default(), held: HashMap::new(), turn: [0; 4], mute_before: None, sinks_before: vec![], later: vec![],
-        screens: HashMap::new(), levels: [[0; 2]; 4], taps: HashSet::new(), error: None,
+        screens: HashMap::new(), levels: [[0; 2]; 4], taps: HashSet::new(), error: None, linked: false, own_change: None,
     };
     let mut search = Instant::now();
     let mut programs = config::ProgramWatch::new();
@@ -562,7 +620,7 @@ pub fn run() -> Result<(), String> {
                     match s.wake() {
                         Ok(()) => {
                             let mix: Vec<String> = s.now.mixer.iter().map(|v| format!("{v:.0}")).collect();
-                            println!("Bereit. Mixer {}, Kopfhoerer {:.0}, stumm {:04x}", mix.join(" "), s.now.headphone, s.now.muted);
+                            println!("Bereit. Mixer {}, Kopfhoerer {:.0}, stumm {:04x}, Mix {:02x?}", mix.join(" "), s.now.headphone, s.now.muted, s.now.route);
                         }
                         Err(e) => lost(&mut s, e),
                     }

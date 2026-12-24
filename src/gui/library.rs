@@ -235,7 +235,13 @@ impl App {
                 });
             });
             card(ui, |ui| {
-                heading(ui, "Tasten");
+                heading(ui, "Tasten und Mix");
+                line(ui, "Mix beim Start", |ui| {
+                    use crate::config::StartMix as M;
+                    for (m, t) in [(M::Keep, "Nicht ändern"), (M::Creator, "Creator"), (M::Audience, "Audience")] {
+                        ui.selectable_value(&mut self.cfg.display.start_mix, m, t);
+                    }
+                });
                 line(ui, "Lang ab", |ui| { ui.add(Slider::new(&mut self.cfg.display.hold_ms, 200..=1500).suffix(" ms")); });
                 ui.label(soft("Die Tasten rechts am Gerät richtest du im Mixer ein: einfach anklicken."));
             });

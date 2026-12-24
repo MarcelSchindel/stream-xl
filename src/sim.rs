@@ -24,6 +24,8 @@ pub struct Sim {
     levels: [[u32; 2]; 4],
     colors: [[u8; 3]; 4],
     markers: [u32; 4],
+    mix: usize,
+    linked: bool,
 }
 
 impl Sim {
@@ -34,7 +36,7 @@ impl Sim {
         let log = File::options().create(true).append(true).open(dir.join("log")).expect("log");
         Self {
             dir, log, input: BufReader::new(input), answers: vec![], buttons: 0, knobs: [0; 4], mixer: [7000.0; 16], muted: 0, targets: [9; 4],
-            parts: HashMap::new(), screen: vec![], levels: [[0; 2]; 4], colors: [[0; 3]; 4], markers: [0; 4],
+            parts: HashMap::new(), screen: vec![], levels: [[0; 2]; 4], colors: [[0; 3]; 4], markers: [0; 4], mix: 0, linked: false,
         }
     }
 
@@ -50,14 +52,23 @@ impl Sim {
                 _ => 0,
             };
             match w.first().copied() {
-                Some("runter") => self.buttons |= bit,
+                Some("runter") => {
+                    self.buttons |= bit;
+                    match w.get(1).copied() {
+                        Some("mix") => self.mix = 1 - self.mix,
+                        Some("link") => self.linked = !self.linked,
+                        _ => {}
+                    }
+                }
                 Some("hoch") => self.buttons &= !bit,
                 Some("dreh") if (1..=4).contains(&nr(1)) => {
                     let i = nr(1) as usize - 1;
                     self.knobs[i] = self.knobs[i].wrapping_add(nr(2) as i16);
                     if self.targets[i] < 8 {
-                        let v = &mut self.mixer[self.targets[i] as usize];
-                        *v = (*v + nr(2) as f32 * 25.0).clamp(0.0, FULL as f32);
+                        for mix in (0..2).filter(|m| self.linked || *m == self.mix) {
+                            let v = &mut self.mixer[self.targets[i] as usize + 8 * mix];
+                            *v = (*v + nr(2) as f32 * 25.0).clamp(0.0, FULL as f32);
+                        }
                     }
                 }
                 Some("bild") => self.picture(),
@@ -109,7 +120,7 @@ impl Sim {
                     }
                 }
             }
-            let value = if self.targets[i] < 8 { self.mixer[self.targets[i] as usize] as u32 } else { self.markers[i] };
+            let value = if self.targets[i] < 8 { self.mixer[self.targets[i] as usize + 8 * self.mix] as u32 } else { self.markers[i] };
             for dx in 0..40 {
                 dot(i as u32 * 120 + 40 + dx, 200 - value * 128 / 10000, [255; 3], 255);
             }
@@ -140,8 +151,10 @@ impl crate::device::Link for Sim {
                 for (i, v) in self.knobs.iter().enumerate() {
                     reply[84 + i * 2..86 + i * 2].copy_from_slice(&v.to_le_bytes());
                 }
+                reply[97] = 3 - self.mix as u8;
                 reply[100..102].copy_from_slice(&self.muted.to_le_bytes());
             }
+            (proto::MIXER, 1) => self.mix = (body[9] == 2) as usize,
             (proto::MIXER, 4) => self.muted = self.muted & !(w(6) as u16) | (w(7) & w(6)) as u16,
             (proto::MIXER, 6) => {
                 let value = 10f32.powf(f32::from_bits(w(5)) / 40.0) * FULL as f32;

@@ -462,6 +462,22 @@ pub enum Meter {
     Off,
 }
 
+/// Welcher Mix aktiv ist, wenn das Geraet verbunden wird
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartMix {
+    #[default]
+    Keep,
+    Creator,
+    Audience,
+}
+
+impl StartMix {
+    fn is_keep(&self) -> bool {
+        *self == Self::Keep
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Display {
@@ -471,11 +487,13 @@ pub struct Display {
     pub font_size: i64,
     pub meter: Meter,
     pub hold_ms: i64,
+    #[serde(skip_serializing_if = "StartMix::is_keep")]
+    pub start_mix: StartMix,
 }
 
 impl Default for Display {
     fn default() -> Self {
-        Self { brightness: 100, background: "#08101c".into(), font: String::new(), font_size: 12, meter: Meter::Db, hold_ms: 500 }
+        Self { brightness: 100, background: "#08101c".into(), font: String::new(), font_size: 12, meter: Meter::Db, hold_ms: 500, start_mix: StartMix::Keep }
     }
 }
 

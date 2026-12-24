@@ -356,11 +356,27 @@ impl App {
                     if ui.button(RichText::new(if muted { sym::MUTED } else { sym::SOUND }).color(if muted { look::WARN } else { look::TEXT })).on_hover_text("Stumm schalten").clicked() {
                         self.client.send(Command::Mute(k.target.clone(), !muted));
                     }
+                    if self.mixes(&k.target).is_some() {
+                        ui.label(soft("Schaltet beide Mixe stumm"));
+                        return;
+                    }
                     ui.spacing_mut().slider_width = ui.available_width() - 62.0;
                     if ui.add(Slider::new(&mut p, 0.0..=100.0).fixed_decimals(0).suffix(" %")).changed() {
                         self.client.send(Command::Volume(k.target.clone(), (p * 100.0) as i32));
                     }
                 });
+                if let (Some(both), Target::Hw(c)) = (self.mixes(&k.target), &k.target) {
+                    for (mix, name) in [(0, "Creator"), (1, "Audience")] {
+                        row(ui, name, |ui| {
+                            let mut p = both[mix] as f32 / FULL as f32 * 100.0;
+                            ui.spacing_mut().slider_width = ui.available_width() - 66.0;
+                            if ui.add(Slider::new(&mut p, 0.0..=100.0).fixed_decimals(0).suffix(" %")).changed() {
+                                self.client.send(Command::MixVolume(*c, mix, (p * 100.0) as i32));
+                            }
+                        });
+                    }
+                    ui.label(soft("Creator ist für dich, Audience für deinen Stream."));
+                }
             } else if matches!(k.target, Target::App(_)) {
                 ui.label(soft("Das Programm gibt gerade keinen Ton aus."));
             }
@@ -465,6 +481,19 @@ impl App {
     }
 
     fn special(&mut self, ui: &mut Ui, name: &'static str) {
+        if name == "mix" {
+            card(ui, |ui| {
+                heading(ui, "Am Gerät aktiv");
+                ui.horizontal(|ui| {
+                    for (mix, text) in [(0, "Creator"), (1, "Audience")] {
+                        if ui.add_enabled(self.live.connected, egui::Button::selectable(self.live.mix == mix, text)).clicked() {
+                            self.client.send(Command::Mix(mix));
+                        }
+                    }
+                });
+                ui.label(soft("Die Regler ändern den aktiven Mix, und er läuft auf der Kopfhörer-Buchse. Am Line Out kommt unabhängig davon immer derselbe Mix heraus."));
+            });
+        }
         if matches!(name, "mix" | "link") {
             ui.label(soft("Diese Taste schaltet das Gerät immer auch selbst. Hier legst du fest, was zusätzlich passiert."));
         }

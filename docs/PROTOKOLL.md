@@ -39,9 +39,13 @@ Daten: 4 Nullbytes. Antwort mit 104 Byte:
 | 80 | f32 Kopfhörer |
 | 84 | 4 × i16 Zählerstand der Regler |
 | 92 | u8 Helligkeit |
-| 100 | u16 Stumm-Maske |
+| 96 | u8 unbekannt, bisher immer 0 |
+| 97 | u8 aktiver Mix: 3 Creator, 2 Audience |
+| 100 | u16 Stumm-Maske, Bit 0 bis 7 Creator, 8 bis 15 Audience |
 
 Reihenfolge der Kanäle: Mikrofon, Line In, Aux In, System, Game, Music, Chat, Aux.
+
+Die Kopfhörer-Buchse gibt den aktiven Mix aus, der Line Out nicht. Der Befehl für dessen Quelle ist noch nicht bekannt. Auch die Kette steht nicht im Status.
 
 Tasten: `0x01` Stumm, `0x02` Seite, `0x04` Creator/Audience, `0x08` Kette, `0x10` großer Regler, `0x100` bis `0x800` Tasten 1 bis 4, `0x10000` bis `0x80000` Regler 1 bis 4.
 
@@ -49,6 +53,7 @@ Tasten: `0x01` Stumm, `0x02` Seite, `0x04` Creator/Audience, `0x08` Kette, `0x10
 
 | w1 | Wirkung |
 | --- | --- |
+| 1 | aktiver Mix: w2 = Byte 96 und 97 des Status, `0x300` Creator (mitgeschnitten), `0x200` Audience (aus dem Status abgeleitet) |
 | 4 | stumm: w6 Maske, w7 Wert |
 | 6 | Lautstärke: w4 Maske, w5 f32 in dB (`40·log10(v/10000)`), w6 Stumm-Maske, w7 Stumm-Wert |
 

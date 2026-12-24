@@ -90,6 +90,12 @@ pub fn mute(mask: u32, value: u32) -> Vec<u8> {
     words(32, &[(1, 4), (6, mask), (7, value)])
 }
 
+/// Waehlt, welchen Mix Kopfhoerer und Regler am Geraet benutzen: 0 Creator, 1 Audience.
+/// `other` ist das Nachbarbyte aus dem Status, dessen Bedeutung nicht bekannt ist. Es bleibt, wie es ist.
+pub fn active_mix(mix: usize, other: u8) -> Vec<u8> {
+    words(32, &[(1, 1), (2, (if mix == 0 { 0x300 } else { 0x200 }) | other as u32)])
+}
+
 /// Hardware-Lautstaerke 0 bis FULL, zusammen mit dem Stummzustand
 pub fn volume(mask: u32, value: i32, muted: bool) -> Vec<u8> {
     let db = if value <= 0 { -120.0 } else { (40.0 * (value as f64 / FULL as f64).log10()).max(-120.0) };
@@ -122,6 +128,10 @@ pub struct Status {
     pub knobs: [i16; 4],
     pub headphone: f32,
     pub muted: u16,
+    /// 0 Creator, 1 Audience
+    pub mix: usize,
+    /// Byte 96 bis 99, davon ist nur das zweite verstanden
+    pub route: [u8; 4],
 }
 
 impl Status {
@@ -136,6 +146,8 @@ impl Status {
             headphone: f32::from_bits(u32_at(80)),
             knobs: std::array::from_fn(|i| i16::from_le_bytes([raw[84 + i * 2], raw[85 + i * 2]])),
             muted: u16::from_le_bytes([raw[100], raw[101]]),
+            mix: (raw[97] == 2) as usize,
+            route: [raw[96], raw[97], raw[98], raw[99]],
         })
     }
 }
@@ -179,5 +191,7 @@ mod tests {
         let values = format!("status_values {} {} {}", s.buttons, s.muted, s.knobs.map(|k| k.to_string()).join(" "));
         assert!(text.contains(&values), "{values}");
         assert_eq!(s.headphone, 5000.0);
+        // So schickt es die Windows-App beim Start
+        assert_eq!(hex(&active_mix(0, 0)), format!("0000000001000000{}{}", "00030000", "00".repeat(20)));
     }
 }

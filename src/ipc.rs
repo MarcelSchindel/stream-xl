@@ -19,7 +19,9 @@ pub struct Live {
     pub virtual_mode: bool,
     pub page: usize,
     pub buttons: u32,
-    /// Lautstaerke 0 bis 10000 und stumm je Hardware-Kanal
+    /// Am Geraet gewaehlter Mix: 0 Creator, 1 Audience
+    pub mix: usize,
+    /// Creator-Mix, Lautstaerke 0 bis 10000 und stumm je Hardware-Kanal
     pub channels: [(i32, bool); 8],
     pub audience: [(i32, bool); 8],
     pub headphone: i32,
@@ -44,6 +46,10 @@ pub enum Event {
 pub enum Command {
     Volume(Target, i32),
     Mute(Target, bool),
+    /// Geraetekanal, Mix, Lautstaerke
+    MixVolume(usize, usize, i32),
+    /// Mix am Geraet waehlen
+    Mix(usize),
     Page(usize),
     MuteAll,
     Do(Actions),
