@@ -63,16 +63,6 @@ cd linux && makepkg -si                       # aus dem Quellcode bauen
 Eingerichtet wird alles in der App unter **Verbindungen**, jeweils mit kurzer Anleitung.
 Zugangsdaten liegen nur auf deinem Rechner, lesbar nur für deinen Benutzer.
 
-## Stand
-
-| | |
-| --- | --- |
-| ✅ | Display, Regler, Tasten und Pegel am echten Gerät |
-| ✅ | Ton und Mikrofon direkt über das Gerät |
-| ✅ | Creator- und Audience-Mix, wahlweise mit einer oder zwei Skalen |
-| ✅ | Discord, OBS, Home Assistant und Twitch verbunden |
-| 🚧 | Quelle für den Line Out wählen |
-
 ## Für Entwickler
 
 [Steuerprotokoll](docs/PROTOKOLL.md) · [Alle Einstellungen](assets/config.toml) · [Fremde Lizenzen](assets/LIZENZEN.md)
