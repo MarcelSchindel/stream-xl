@@ -64,7 +64,7 @@ Eingerichtet wird alles in der App unter **Verbindungen**. Zugangsdaten bleiben 
 
 - ✅ Display, Regler, Tasten und Pegel am echten Gerät (CachyOS in VMware)
 - ✅ OBS und Home Assistant gegen die echten Programme getestet
-- 🧪 Discord und Twitch bisher nur gegen nachgebildete Schnittstellen
+- ✅ Anmeldung bei Discord und Twitch mit echten Konten
 - 🧪 Ton direkt über das Gerät, ohne VM
 
 ## Für Entwickler
