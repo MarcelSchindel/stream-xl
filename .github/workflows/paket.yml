@@ -8,9 +8,37 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
+  # Bei einem Versions-Tag das Paket nehmen, das der Push auf main schon gebaut hat
+  freigeben:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      fertig: ${{ steps.paket.outputs.fertig }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: paket
+        run: |
+          for i in $(seq 60); do
+            stand=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/paket.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" --jq '.workflow_runs[0] | "\(.id) \(.status) \(.conclusion)"')
+            case "$stand" in *" completed "*|"null "*) break ;; esac
+            echo "Der Bau auf main laeuft noch"; sleep 10
+          done
+          case "$stand" in *" completed success") ;; *) echo "Kein fertiges Paket ($stand), es wird neu gebaut"; exit 0 ;; esac
+          gh run download "${stand%% *}" --repo "$GITHUB_REPOSITORY" --name stream-xl --dir fertig || exit 0
+          version=$(tar --zstd -xOf fertig/stream-xl-x86_64.pkg.tar.zst .PKGINFO | sed -n 's/^pkgver = \(.*\)-[0-9]*$/\1/p')
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Das Paket hat Version $version, der Tag ist $GITHUB_REF_NAME"; exit 1; }
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Stream XL $version" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" fertig/*.pkg.tar.zst --repo "$GITHUB_REPOSITORY" --clobber
+          echo "fertig=ja" >> "$GITHUB_OUTPUT"
+
   bauen:
+    needs: freigeben
+    if: ${{ !cancelled() && needs.freigeben.result != 'failure' && needs.freigeben.outputs.fertig != 'ja' }}
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -23,6 +51,7 @@ jobs:
         with:
           path: target
           key: arch-${{ hashFiles('Cargo.lock') }}
+          restore-keys: arch-
 
       - name: Versionen vergleichen
         run: |
