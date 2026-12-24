@@ -490,6 +490,9 @@ pub struct Config {
     /// Darf die App auf GitHub nach neuen Versionen sehen?
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub updates: bool,
+    /// Zeigt in der App den Bereich „Entwickler“
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub developer: bool,
     #[serde(default)]
     pub display: Display,
     #[serde(default)]

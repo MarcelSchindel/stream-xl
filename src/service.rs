@@ -1,6 +1,7 @@
 //! Der Dienst: verbindet Geraet, Ton und Oberflaeche
 use crate::audio::{Audio, Snapshot, Tap};
 use crate::config::{self, Action, Actions, Config, Look, Meter, Target};
+use crate::debug::{self, Entry, Kind, Report, Trace};
 use crate::device::Device;
 use crate::links::Links;
 use crate::ipc::{Command, Event, Live, Server};
@@ -60,6 +61,12 @@ struct Service {
     error: Option<String>,
     linked: bool,
     own_change: Option<Instant>,
+    start: Instant,
+    /// Entwicklermodus: mitschreiben bis
+    debug_until: Option<Instant>,
+    debug_sent: Instant,
+    events: Vec<Entry>,
+    losses: u32,
 }
 
 
@@ -462,6 +469,8 @@ impl Service {
             Command::Reload => self.reload(),
             Command::Access => { self.links.reload(); Ok(()) }
             Command::Login(n) => { self.links.login(&n); Ok(()) }
+            Command::Debug => { self.debug_until = Some(Instant::now() + Duration::from_secs(3)); Ok(()) }
+            Command::Redraw => { self.show_background(0x0C)?; self.show_page(self.page, true) }
         }
     }
 
@@ -536,10 +545,53 @@ impl Service {
         }
     }
 
+    fn event(&mut self, kind: Kind, text: String) {
+        if self.events.len() < 400 {
+            self.events.push(Entry { at: self.start.elapsed().as_millis() as u64, kind, text, hex: String::new(), us: 0 });
+        }
+    }
+
+    /// Mitschrift fuer den Entwicklermodus, viermal pro Sekunde
+    fn report(&mut self) -> Option<Report> {
+        let until = self.debug_until?;
+        let trace = self.dev.as_mut().map(|d| d.trace.get_or_insert_with(|| (Trace::default(), self.start)));
+        let since = self.debug_sent.elapsed();
+        if since < Duration::from_millis(250) {
+            return None;
+        }
+        self.debug_sent = Instant::now();
+        let trace = trace.map(|t| std::mem::take(&mut t.0)).unwrap_or_default();
+        if Instant::now() > until {
+            self.debug_until = None;
+            self.events.clear();
+            if let Some(d) = &mut self.dev {
+                d.trace = None;
+            }
+            return None;
+        }
+        let mut entries = std::mem::take(&mut self.events);
+        entries.extend(trace.entries.into_iter().map(|(at, e)| Entry { at: at.as_millis() as u64, ..e }));
+        entries.sort_by_key(|e| e.at);
+        Some(Report {
+            raw: self.dev.as_ref().map(|d| debug::hex(&d.raw)).unwrap_or_default(),
+            entries,
+            rate: trace.count as f32 / since.as_secs_f32(),
+            mean: (trace.total / trace.count.max(1) as u64) as u32,
+            worst: trace.worst,
+            errors: self.losses,
+            uptime: self.start.elapsed().as_secs(),
+        })
+    }
+
     fn poll(&mut self) -> io::Result<()> {
         if let Some(d) = &mut self.dev {
             let new = d.status()?;
             self.last = std::mem::replace(&mut self.now, new);
+            if self.debug_until.is_some() {
+                for text in debug::changes(&self.last, &self.now) {
+                    self.event(Kind::Device, text);
+                }
+            }
             self.inputs()?;
         }
         if let Some(s) = self.audio.snapshot(&mut self.snap_version) {
@@ -602,6 +654,7 @@ pub fn run() -> Result<(), String> {
         cfg, path, dev: None, audio, virtual_mode, page: 0, now: Status::default(), last: Status::default(), snap: Snapshot::default(),
         snap_version: 0, shown: Shown::default(), held: HashMap::new(), turn: [0; 4], mute_before: None, sinks_before: vec![], later: vec![],
         screens: HashMap::new(), levels: [[0; 2]; 4], other_levels: [[0; 2]; 4], taps: HashSet::new(), error: None, linked: false, own_change: None,
+        start: Instant::now(), debug_until: None, debug_sent: Instant::now(), events: vec![], losses: 0,
     };
     let mut search = Instant::now();
     let mut programs = config::ProgramWatch::new();
@@ -670,6 +723,7 @@ pub fn run() -> Result<(), String> {
         }
 
         let fresh = server.accept();
+        let report = s.report();
         if server.has_clients() {
             if fresh || sent_audio != s.snap_version {
                 sent_audio = s.snap_version;
@@ -680,6 +734,9 @@ pub fn run() -> Result<(), String> {
             }
             if let Some(info) = s.links.info(&mut sent_links) {
                 server.send(&Event::Links(info));
+            }
+            if let Some(r) = report {
+                server.send(&Event::Debug(r));
             }
             let live = s.live();
             if fresh || live != sent_live {
@@ -695,6 +752,8 @@ pub fn run() -> Result<(), String> {
 fn lost(s: &mut Service, e: io::Error) {
     if s.dev.take().is_some() {
         eprintln!("Verbindung verloren: {e}");
+        s.losses += 1;
+        s.event(Kind::Error, format!("Verbindung verloren: {e}"));
     }
     s.held.clear();
     s.shown = Shown::default();

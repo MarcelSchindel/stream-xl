@@ -259,6 +259,11 @@ impl App {
                 });
             });
             self.update_card(ui);
+            card(ui, |ui| {
+                heading(ui, "Entwicklermodus");
+                ui.checkbox(&mut self.cfg.developer, "Bereich „Entwickler“ in der Leiste zeigen");
+                ui.label(soft("Rohwerte, Nachrichten zwischen App und Gerät, Dienstprotokoll und Diagnosedatei."));
+            });
             ui.label(soft("Inoffizielles Projekt, nicht von Hercules."));
         });
     }

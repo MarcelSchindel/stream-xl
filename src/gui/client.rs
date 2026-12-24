@@ -12,6 +12,7 @@ struct Inner {
     live: Live,
     audio: Snapshot,
     links: crate::links::Info,
+    reports: Vec<crate::debug::Report>,
     out: Option<UnixStream>,
 }
 
@@ -31,6 +32,12 @@ impl Client {
                             Ok(Event::Live(l)) => inner.lock().unwrap().live = l,
                             Ok(Event::Links(l)) => inner.lock().unwrap().links = l,
                             Ok(Event::Audio(a)) => inner.lock().unwrap().audio = a,
+                            Ok(Event::Debug(r)) => {
+                                let mut inner = inner.lock().unwrap();
+                                if inner.reports.len() < 40 {
+                                    inner.reports.push(r);
+                                }
+                            }
                             Err(e) => eprintln!("Nachricht nicht verstanden: {e}"),
                         }
                         // Gezeichnet wird nur, wenn sich etwas geaendert hat
@@ -55,6 +62,10 @@ impl Client {
 
     pub fn online(&self) -> bool {
         self.0.lock().unwrap().out.is_some()
+    }
+
+    pub fn reports(&self) -> Vec<crate::debug::Report> {
+        std::mem::take(&mut self.0.lock().unwrap().reports)
     }
 
     pub fn state(&self) -> (Live, Snapshot, crate::links::Info) {

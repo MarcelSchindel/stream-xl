@@ -41,6 +41,7 @@ pub enum Event {
     Live(Live),
     Audio(Snapshot),
     Links(crate::links::Info),
+    Debug(crate::debug::Report),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -60,6 +61,10 @@ pub enum Command {
     /// Zugangsdaten neu lesen
     Access,
     Login(String),
+    /// Haelt die Mitschrift fuer den Entwicklermodus drei Sekunden am Laufen
+    Debug,
+    /// Display neu aufbauen
+    Redraw,
 }
 
 pub fn socket() -> io::Result<PathBuf> {

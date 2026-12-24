@@ -3,7 +3,8 @@ use crate::proto::{self, Status};
 use nusb::MaybeFuture;
 use nusb::transfer::{Bulk, In, Out};
 use std::io;
-use std::time::Duration;
+use crate::debug::Trace;
+use std::time::{Duration, Instant};
 
 const VID: u16 = 0x06F8;
 const PID: u16 = 0xE054;
@@ -37,11 +38,15 @@ impl Link for Usb {
 pub struct Device {
     link: Box<dyn Link>,
     seq: u8,
+    /// Nur im Entwicklermodus: Mitschrift und Startzeit des Dienstes
+    pub trace: Option<(Trace, Instant)>,
+    /// Letzte Statusantwort
+    pub raw: Vec<u8>,
 }
 
 impl Device {
     pub fn with(link: Box<dyn Link>) -> Self {
-        Self { link, seq: 0 }
+        Self { link, seq: 0, trace: None, raw: vec![] }
     }
 
     /// None, wenn nichts angesteckt ist
@@ -65,11 +70,15 @@ impl Device {
     }
 
     pub fn request(&mut self, cmd: u8, body: &[u8]) -> io::Result<Vec<u8>> {
+        let begin = Instant::now();
         self.seq = self.seq.wrapping_add(1);
         self.link.send(proto::message(cmd, self.seq, body))?;
         for _ in 0..4 {
             let data = self.link.receive(Duration::from_secs(1))?;
             if data.len() >= 8 && data[5] == cmd | 0x80 && data[6] == self.seq {
+                if let Some((t, start)) = &mut self.trace {
+                    t.note(cmd, body, begin.elapsed(), begin.duration_since(*start));
+                }
                 return Ok(data);
             }
         }
@@ -78,7 +87,9 @@ impl Device {
 
     pub fn status(&mut self) -> io::Result<Status> {
         let raw = self.request(proto::STATUS, &[0; 4])?;
-        Status::parse(&raw).ok_or_else(|| io::Error::other("Statusantwort zu kurz"))
+        let status = Status::parse(&raw).ok_or_else(|| io::Error::other("Statusantwort zu kurz"));
+        self.raw = raw;
+        status
     }
 
     pub fn screen(&mut self, data: &[u8]) -> io::Result<()> {

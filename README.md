@@ -23,6 +23,7 @@
 | 🎨 **Eigenes Display** | Seiten, Farben, Bilder und die Symbole deiner Programme |
 | 🔀 **Feste Kanäle** | Programme landen automatisch auf ihrem Kanal, etwa Discord auf Chat |
 | 🔌 **Verbindungen** | Discord, OBS, Home Assistant und Twitch |
+| 🛠️ **Entwicklermodus** | Rohwerte, Nachrichten und Diagnosedatei zur Fehlersuche |
 | ⬆️ **Updates** | Neue Versionen direkt in der App installieren |
 | ⚡ **Sparsam** | In Rust geschrieben, der Dienst braucht rund 1 % eines CPU-Kerns |
 

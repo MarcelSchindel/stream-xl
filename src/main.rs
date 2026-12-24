@@ -1,6 +1,7 @@
 //! Stream XL - inoffizielle Linux-App fuer das Hercules Stream 200 XLR
 mod audio;
 mod config;
+mod debug;
 mod device;
 mod gui;
 mod ipc;

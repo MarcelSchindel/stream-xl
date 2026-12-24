@@ -1,6 +1,7 @@
 //! Oberflaeche
 mod apps;
 mod client;
+mod dev;
 mod inspector;
 mod library;
 mod links;
@@ -140,6 +141,7 @@ enum View {
     Actions,
     Links,
     Settings,
+    Developer,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -167,6 +169,7 @@ pub enum Note {
     Message(String),
     Update(update::State),
     Installed,
+    Log(String),
 }
 
 pub struct App {
@@ -209,6 +212,7 @@ pub struct App {
     renewed: bool,
     update: update::State,
     searched: Option<Instant>,
+    dev: dev::Dev,
 }
 
 pub fn run() -> Result<(), String> {
@@ -237,7 +241,7 @@ impl App {
             before: cfg.clone(),
             cfg, path, broken, client: Client::start(ctx.clone()), live: Live::default(), audio: Snapshot::default(), links: Default::default(), access: crate::links::Access::load(), view: View::Mixer, page: 0, seen_page: 0,
             pick: None, undo: vec![], redo: vec![], edited: None, group: None, backup: false, icons: HashMap::new(), icon_budget: 0, backs: HashMap::new(),
-            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None, started: false, renewed: false, update: Default::default(), searched: None,
+            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None, started: false, renewed: false, update: Default::default(), searched: None, dev: Default::default(),
         }
     }
 
@@ -381,6 +385,7 @@ impl App {
                 Note::Message(m) => self.say(m),
                 Note::Update(s) => self.update = s,
                 Note::Installed => self.restart(),
+                Note::Log(t) => self.dev.set_log(t),
             }
         }
     }
@@ -508,7 +513,10 @@ impl App {
         ui.add_space(18.0);
         ui.label(RichText::new("Stream XL").font(semi(22.0)));
         ui.add_space(20.0);
-        for (view, icon, text) in [(View::Mixer, sym::MIXER, "Mixer"), (View::Sources, sym::WAVE, "Audioquellen"), (View::Actions, sym::BOLT, "Aktionen"), (View::Links, sym::LINKS, "Verbindungen"), (View::Settings, sym::GEAR, "Einstellungen")] {
+        for (view, icon, text) in [(View::Mixer, sym::MIXER, "Mixer"), (View::Sources, sym::WAVE, "Audioquellen"), (View::Actions, sym::BOLT, "Aktionen"), (View::Links, sym::LINKS, "Verbindungen"), (View::Settings, sym::GEAR, "Einstellungen"), (View::Developer, sym::APP, "Entwickler")] {
+            if view == View::Developer && !self.cfg.developer {
+                continue;
+            }
             let on = self.view == view;
             let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), egui::Sense::click());
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
@@ -612,6 +620,9 @@ impl eframe::App for App {
         links::learn(&self.links);
         self.first_steps(&ctx);
         self.update_tick(&ctx);
+        if self.view == View::Developer {
+            if self.cfg.developer { self.dev_tick(&ctx) } else { self.view = View::Settings }
+        }
         self.icon_budget = 16;
         if self.watch.changed() {
             self.programs = apps::installed();
@@ -662,6 +673,8 @@ impl eframe::App for App {
                 self.settings(ui);
             } else if self.view == View::Links {
                 self.connections(ui);
+            } else if self.view == View::Developer {
+                self.developer(ui);
             } else {
                 self.topbar(ui);
                 self.stage(ui);
