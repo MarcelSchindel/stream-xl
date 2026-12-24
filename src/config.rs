@@ -110,6 +110,8 @@ pub enum Target {
     App(String),
     Sink(String),
     Source(String),
+    /// Eine Verbindung, siehe links/mod.rs
+    Link(String),
 }
 
 impl Target {
@@ -131,8 +133,9 @@ impl FromStr for Target {
             ("app", _) if !name.is_empty() => Ok(Self::App(name.into())),
             ("sink", _) if !name.is_empty() => Ok(Self::Sink(name.into())),
             ("source", _) if !name.is_empty() => Ok(Self::Source(name.into())),
+            _ if is_link(s) => Ok(Self::Link(s.into())),
             _ => Err(format!(
-                "Ziel \"{s}\" unbekannt. Moeglich: hw:{}, app:NAME, sink:default, sink:NAME, source:default, source:NAME, none",
+                "Ziel \"{s}\" unbekannt. Moeglich: hw:{}, app:NAME, sink:default, sink:NAME, source:default, source:NAME, discord:..., obs:..., home:..., none",
                 HARDWARE.join("|")
             )),
         }
@@ -147,8 +150,13 @@ impl fmt::Display for Target {
             Self::App(n) => write!(f, "app:{n}"),
             Self::Sink(n) => write!(f, "sink:{n}"),
             Self::Source(n) => write!(f, "source:{n}"),
+            Self::Link(n) => f.write_str(n),
         }
     }
+}
+
+pub fn is_link(s: &str) -> bool {
+    s.split_once(':').is_some_and(|(n, rest)| crate::links::NAMES.contains(&n) && !rest.is_empty())
 }
 
 macro_rules! as_text {
@@ -197,6 +205,8 @@ pub enum Action {
     Page(PageRef),
     Brightness(i64),
     Wait(f64),
+    /// Bei einer Verbindung etwas ausloesen oder umschalten
+    Link(String),
 }
 
 pub const MEDIA: [&str; 6] = ["play-pause", "play", "pause", "stop", "next", "previous"];
@@ -211,6 +221,7 @@ impl Action {
                 (None, Some(s)) if (0.0..=100.0).contains(&s) => Ok(()),
                 _ => Err("volume: genau eins von step (-100 bis 100) oder set (0 bis 100) angeben".into()),
             },
+            Self::Link(l) if !is_link(l) => Err(format!("link: \"{l}\" ist unbekannt, zum Beispiel obs:record")),
             Self::Brightness(b) if !(-100..=100).contains(b) => Err("brightness: Zahl von -100 bis 100 erwartet".into()),
             Self::Wait(w) if !(0.0..=60.0).contains(w) => Err("wait: Sekunden von 0 bis 60 erwartet".into()),
             _ => Ok(()),
@@ -527,6 +538,18 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// Alle Verbindungen, die irgendwo vorkommen
+    pub fn links(&self) -> std::collections::BTreeSet<String> {
+        let targets = self.pages.iter().flat_map(|p| p.knobs.iter().map(|k| &k.target).chain(p.keys.iter().map(|k| &k.state)));
+        let actions = self.all_actions().filter_map(|a| match a {
+            Action::Link(l) => Some(l.clone()),
+            Action::Mute(t) | Action::Unmute(t) | Action::ToggleMute(t) => Some(t.to_string()),
+            Action::Volume(v) => Some(v.target.to_string()),
+            _ => None,
+        });
+        targets.map(|t| t.to_string()).chain(actions).filter(|l| is_link(l)).collect()
     }
 
     fn all_actions(&self) -> impl Iterator<Item = &Action> {

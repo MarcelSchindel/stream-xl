@@ -1,0 +1,14 @@
+usb() {
+  udevadm control --reload 2>/dev/null || true
+  udevadm trigger --subsystem-match=usb --action=add 2>/dev/null || true
+}
+post_install() {
+  usb
+  echo "Stream XL ist installiert. Oeffne es im Startmenue, den Rest richtet die App selbst ein."
+}
+post_upgrade() {
+  usb
+}
+pre_remove() {
+  echo "Tipp: Dienst und Tonkanaele entfernt vorher 'stream-xl unsetup' (ohne sudo)."
+}

@@ -2,6 +2,7 @@
 use crate::audio::{Audio, Snapshot, Tap};
 use crate::config::{self, Action, Actions, Config, Look, Meter, Target};
 use crate::device::Device;
+use crate::links::Links;
 use crate::ipc::{Command, Event, Live, Server};
 use crate::paint::{self, Painter};
 use crate::proto::{self, BAR_FULL, EXTRA_BITS, FULL, HARDWARE, KEY_BITS, KNOB_BITS, NO_TARGET, Status};
@@ -37,6 +38,7 @@ struct Service {
     path: PathBuf,
     dev: Option<Device>,
     audio: Audio,
+    links: Links,
     virtual_mode: bool,
     painter: Painter,
     page: usize,
@@ -87,7 +89,16 @@ impl Service {
         match self.resolve(target) {
             Target::None => None,
             Target::Hw(i) => self.dev.as_ref().map(|_| (self.now.mixer[i].round() as i32, self.now.muted >> i & 1 == 1)),
+            Target::Link(l) => self.links.get(&l).map(|v| (v.volume, v.off)),
             t => self.audio.get(&t),
+        }
+    }
+
+    /// Zustand fuer Tasten: stumm, laeuft, ausgewaehlt, eingeschaltet
+    fn active(&self, target: &Target) -> bool {
+        match target {
+            Target::Link(l) => self.links.get(l).is_some_and(|v| v.active),
+            t => self.get(t).is_some_and(|s| s.1),
         }
     }
 
@@ -97,6 +108,10 @@ impl Service {
             Target::Hw(i) => {
                 let mask = 0x101 << i; // Creator- und Audience-Mix
                 self.send(proto::MIXER, proto::mute(mask, if on { mask } else { 0 }))
+            }
+            Target::Link(l) => {
+                self.links.set_off(&l, on);
+                Ok(())
             }
             t => {
                 self.audio.set_mute(&t, on);
@@ -110,6 +125,10 @@ impl Service {
         let value = value.clamp(0, FULL);
         match self.resolve(target) {
             Target::Hw(i) => self.send(proto::MIXER, proto::volume(1 << i, value, muted)),
+            Target::Link(l) => {
+                self.links.set_volume(&l, value);
+                Ok(())
+            }
             t => {
                 self.audio.set_volume(&t, value);
                 Ok(())
@@ -128,6 +147,7 @@ impl Service {
                 Action::Run(cmd) => launch(&["sh", "-c", cmd]),
                 Action::Open(what) => launch(&["xdg-open", &config::expand(what).to_string_lossy()]),
                 Action::Media(m) => launch(&["playerctl", m]),
+                Action::Link(l) => self.links.trigger(l),
                 Action::MuteAll => self.toggle_all()?,
                 Action::Mute(t) => self.set_mute(t, true)?,
                 Action::Unmute(t) => self.set_mute(t, false)?,
@@ -241,7 +261,7 @@ impl Service {
                 }
             }
             let key = &self.cfg.pages[self.page].keys[i];
-            let look = key.look(self.get(&key.state).is_some_and(|s| s.1));
+            let look = key.look(self.active(&key.state));
             if self.shown.key[i].as_ref() != Some(&look) {
                 self.draw_look(9, 5, i, &look)?;
                 self.shown.key[i] = Some(look);
@@ -253,7 +273,7 @@ impl Service {
     fn lights(&mut self) -> io::Result<()> {
         let mut value = if self.cfg.pages.len() > 1 { proto::LIGHT_PAGE } else { 0 };
         for (i, key) in self.cfg.pages[self.page].keys.iter().enumerate() {
-            value |= (key.lit(self.get(&key.state).is_some_and(|s| s.1)) as u32) << i;
+            value |= (key.lit(self.active(&key.state)) as u32) << i;
         }
         if self.mute_before.is_some() {
             value |= proto::LIGHT_MUTE;
@@ -269,7 +289,7 @@ impl Service {
     /// Messpunkte eines Reglers: Punkt, Kanalpaar, Lautstaerke noch einrechnen?
     fn taps_for(&self, target: &Target) -> Vec<(Tap, usize, bool)> {
         match target {
-            Target::None => vec![],
+            Target::None | Target::Link(_) => vec![],
             Target::Hw(i) if self.virtual_mode && *i < 3 => vec![],
             Target::Hw(i) if self.virtual_mode => vec![(Tap::Sink(format!("hercules.{}", HARDWARE[*i])), 0, true)],
             Target::Hw(i) if *i >= 3 => vec![(Tap::HardwareOut, i - 3, true)],
@@ -386,6 +406,8 @@ impl Service {
             Command::DefaultSink(n) => { self.audio.set_default_sink(n); Ok(()) }
             Command::DefaultSource(n) => { self.audio.set_default_source(n); Ok(()) }
             Command::Reload => self.reload(),
+            Command::Access => { self.links.reload(); Ok(()) }
+            Command::Login(n) => { self.links.login(&n); Ok(()) }
         }
     }
 
@@ -409,6 +431,7 @@ impl Service {
         let (old_page, page) = (self.page, self.page.min(self.cfg.pages.len() - 1));
         self.page = page;
         self.audio.set_routing(self.cfg.routing.clone());
+        self.links.set_used(self.cfg.links());
         if old.display.brightness != self.cfg.display.brightness {
             self.brightness = self.cfg.display.brightness;
             self.send(proto::SYSTEM, proto::brightness(self.brightness as u32))?;
@@ -437,6 +460,7 @@ impl Service {
     fn live(&self) -> Live {
         let page = &self.cfg.pages[self.page];
         Live {
+            version: env!("CARGO_PKG_VERSION").into(),
             connected: self.dev.is_some(),
             virtual_mode: self.virtual_mode,
             page: self.page,
@@ -445,7 +469,7 @@ impl Service {
             audience: std::array::from_fn(|i| (self.now.mixer[8 + i].round() as i32, self.now.muted >> (8 + i) & 1 == 1)),
             headphone: self.now.headphone.round() as i32,
             knobs: std::array::from_fn(|i| self.get(&page.knobs[i].target)),
-            keys: std::array::from_fn(|i| self.get(&page.keys[i].state).is_some_and(|s| s.1)),
+            keys: std::array::from_fn(|i| self.active(&page.keys[i].state)),
             levels: self.levels,
             mute_all: self.mute_before.is_some(),
             config_error: self.error.clone(),
@@ -514,6 +538,7 @@ pub fn run() -> Result<(), String> {
     let mut s = Service {
         painter: Painter::new(&cfg.display.font, cfg.display.font_size),
         brightness: cfg.display.brightness,
+        links: Links::start(cfg.links()),
         cfg, path, dev: None, audio, virtual_mode, page: 0, now: Status::default(), last: Status::default(), snap: Snapshot::default(),
         snap_version: 0, shown: Shown::default(), held: HashMap::new(), turn: [0; 4], mute_before: None, sinks_before: vec![], later: vec![],
         screens: HashMap::new(), levels: [[0; 2]; 4], taps: HashSet::new(), error: None,
@@ -524,6 +549,7 @@ pub fn run() -> Result<(), String> {
     let mut next_file = Instant::now();
     let mut waiting = false;
     let mut sent_audio = 0;
+    let mut sent_links = 0;
     let mut sent_live = Live::default();
     loop {
         let now = Instant::now();
@@ -588,6 +614,12 @@ pub fn run() -> Result<(), String> {
             if fresh || sent_audio != s.snap_version {
                 sent_audio = s.snap_version;
                 server.send(&Event::Audio(s.snap.clone()));
+            }
+            if fresh {
+                sent_links = u64::MAX;
+            }
+            if let Some(info) = s.links.info(&mut sent_links) {
+                server.send(&Event::Links(info));
             }
             let live = s.live();
             if fresh || live != sent_live {

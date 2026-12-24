@@ -3,3 +3,6 @@ __pycache__/
 *.zip
 *.pcap*
 dist/
+*.pkg.tar.*
+linux/pkg/
+linux/src/

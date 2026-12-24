@@ -2,6 +2,7 @@
 use super::stage::target_name;
 use super::{App, Note, Pick, card, heading, look, semi, soft, sym};
 use crate::audio::Snapshot;
+use crate::links::Info;
 use crate::config::{Action, Actions, Color, Key, Knob, Light, Look, PageRef, Target, Volume};
 use crate::ipc::Command;
 use crate::proto::FULL;
@@ -46,7 +47,7 @@ fn color_row(ui: &mut Ui, label: &str, c: &mut Color) {
     });
 }
 
-pub fn pick_target(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, t: &mut Target, audio: &Snapshot) {
+pub fn pick_target(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, t: &mut Target, audio: &Snapshot, info: &Info) {
     let width = ui.available_width();
     ui.vertical(|ui| {
         ComboBox::from_id_salt(&id).width(width).selected_text(target_name(t)).height(420.0).show_ui(ui, |ui| {
@@ -70,7 +71,17 @@ pub fn pick_target(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, t: &
             if ui.selectable_label(false, "Anderes Programm …").clicked() {
                 *t = Target::App("Name".into());
             }
+            let first = super::links::triggers(info).into_iter().flat_map(|g| g.1).find(|l| super::links::has_level(l));
+            if let Some(l) = first {
+                ui.label(soft("Verbindungen"));
+                if ui.selectable_label(matches!(t, Target::Link(_)), "Discord, OBS, Licht …").clicked() && !matches!(t, Target::Link(_)) {
+                    *t = Target::Link(l);
+                }
+            }
         });
+        if let Target::Link(l) = t {
+            super::links::choose(ui, "ziel", l, info, |l| super::links::has_level(l) || super::links::has_state(l));
+        }
         if let Target::App(name) = t {
             let mut text = name.clone();
             let r = ui.add(TextEdit::singleline(&mut text).desired_width(width - 10.0).hint_text("Name des Programms"));
@@ -82,7 +93,7 @@ pub fn pick_target(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, t: &
     });
 }
 
-fn kinds() -> [(&'static str, Action); 11] {
+fn kinds() -> [(&'static str, Action); 12] {
     [
         ("Programm oder Befehl starten", Action::Run("firefox".into())),
         ("Webseite oder Datei öffnen", Action::Open("https://".into())),
@@ -94,6 +105,7 @@ fn kinds() -> [(&'static str, Action); 11] {
         ("Seite wechseln", Action::Page(PageRef::Name("next".into()))),
         ("Helligkeit", Action::Brightness(40)),
         ("Alles stumm schalten", Action::MuteAll),
+        ("Verbindung auslösen", Action::Link("obs:record".into())),
         ("Kurz warten", Action::Wait(0.5)),
     ]
 }
@@ -115,7 +127,7 @@ pub fn media_name(m: &str) -> &str {
 }
 
 /// Liste von Aktionen bearbeiten
-fn edit_actions(ui: &mut Ui, id: &str, list: &mut Actions, pages: &[String], audio: &Snapshot) {
+fn edit_actions(ui: &mut Ui, id: &str, list: &mut Actions, pages: &[String], audio: &Snapshot, info: &Info) {
     let mut change: Option<(usize, i8)> = None;
     let count = list.0.len();
     for (i, a) in list.0.iter_mut().enumerate() {
@@ -148,9 +160,9 @@ fn edit_actions(ui: &mut Ui, id: &str, list: &mut Actions, pages: &[String], aud
                             }
                         });
                     }
-                    Action::Mute(t) | Action::Unmute(t) | Action::ToggleMute(t) => pick_target(ui, "ziel", t, audio),
+                    Action::Mute(t) | Action::Unmute(t) | Action::ToggleMute(t) => pick_target(ui, "ziel", t, audio, info),
                     Action::Volume(v) => {
-                        pick_target(ui, "ziel", &mut v.target, audio);
+                        pick_target(ui, "ziel", &mut v.target, audio, info);
                         ui.horizontal(|ui| {
                             let mut fixed = v.set.is_some();
                             ui.selectable_value(&mut fixed, false, "Schritt");
@@ -185,6 +197,18 @@ fn edit_actions(ui: &mut Ui, id: &str, list: &mut Actions, pages: &[String], aud
                         *b = if back { -v } else { v };
                     }
                     Action::Wait(s) => { ui.add(Slider::new(s, 0.0..=10.0).suffix(" s")); }
+                    Action::Link(l) => {
+                        super::links::choose(ui, "verbindung", l, info, |_| true);
+                        // Freier Text fuer Chat und Marker
+                        for start in ["twitch:chat:", "twitch:marker:"] {
+                            if let Some(t) = l.strip_prefix(start) {
+                                let mut text = t.to_string();
+                                ui.add(TextEdit::singleline(&mut text).desired_width(w - 10.0).hint_text("Text"));
+                                if !text.is_empty() { *l = format!("{start}{text}"); }
+                                break;
+                            }
+                        }
+                    }
                     Action::MuteAll => {}
                 }
             });
@@ -314,10 +338,11 @@ impl App {
         let mut k = self.cfg.pages[page].knobs[i].clone();
         let pages: Vec<String> = self.cfg.pages.iter().map(|p| p.name.clone()).collect();
         let audio = self.audio.clone();
+        let info = self.links.clone();
         card(ui, |ui| {
             heading(ui, "Regelt");
             let before = k.target.clone();
-            pick_target(ui, "regelt", &mut k.target, &audio);
+            pick_target(ui, "regelt", &mut k.target, &audio, &info);
             // Leeres Feld gleich passend beschriften
             if let (Target::App(name), true) = (&k.target, k.target != before && k.label.is_empty() && k.icon.is_empty()) {
                 let names = audio.apps.iter().find(|a| a.matches(name)).map_or(vec![name.clone()], |a| a.names.clone());
@@ -356,7 +381,7 @@ impl App {
             }
             if own {
                 let mut list = k.press.clone().unwrap_or_default();
-                edit_actions(ui, "druecken", &mut list, &pages, &audio);
+                edit_actions(ui, "druecken", &mut list, &pages, &audio, &info);
                 k.press = if list.0.is_empty() && k.target.is_none() { None } else { Some(list) };
             } else {
                 k.press = None;
@@ -364,7 +389,7 @@ impl App {
         });
         card(ui, |ui| {
             heading(ui, "Lange drücken");
-            edit_actions(ui, "halten", &mut k.hold, &pages, &audio);
+            edit_actions(ui, "halten", &mut k.hold, &pages, &audio, &info);
         });
         card(ui, |ui| {
             heading(ui, "Drehen");
@@ -379,9 +404,9 @@ impl App {
             }
             if own {
                 ui.label(soft("Nach links"));
-                edit_actions(ui, "links", &mut k.left, &pages, &audio);
+                edit_actions(ui, "links", &mut k.left, &pages, &audio, &info);
                 ui.label(soft("Nach rechts"));
-                edit_actions(ui, "rechts", &mut k.right, &pages, &audio);
+                edit_actions(ui, "rechts", &mut k.right, &pages, &audio, &info);
             } else if !matches!(k.target, Target::Hw(_) | Target::None) {
                 row(ui, "Schrittweite", |ui| { ui.add(DragValue::new(&mut k.step).range(0.05..=20.0).speed(0.05).suffix(" %")); });
             }
@@ -394,9 +419,10 @@ impl App {
         let mut k = self.cfg.pages[page].keys[i].clone();
         let pages: Vec<String> = self.cfg.pages.iter().map(|p| p.name.clone()).collect();
         let audio = self.audio.clone();
+        let info = self.links.clone();
         card(ui, |ui| {
             heading(ui, "Drücken");
-            edit_actions(ui, "druecken", &mut k.press, &pages, &audio);
+            edit_actions(ui, "druecken", &mut k.press, &pages, &audio, &info);
             if !k.press.0.is_empty() && ui.button(format!("{}  Ausprobieren", sym::PLAY)).clicked() {
                 self.client.send(Command::Do(k.press.clone()));
             }
@@ -408,7 +434,7 @@ impl App {
             color_row(ui, "Farbe", &mut k.color);
             color_row(ui, "Schrift", &mut k.text_color);
             row(ui, "Licht", |ui| {
-                let text = |l| match l { Light::Auto => "Wenn belegt", Light::On => "Immer an", Light::Off => "Aus", Light::State => "Wenn stumm" };
+                let text = |l| match l { Light::Auto => "Wenn belegt", Light::On => "Immer an", Light::Off => "Aus", Light::State => "Wenn stumm oder aktiv" };
                 ComboBox::from_id_salt("licht").width(ui.available_width()).selected_text(text(k.light)).show_ui(ui, |ui| {
                     for l in [Light::Auto, Light::On, Light::Off, Light::State] {
                         ui.selectable_value(&mut k.light, l, text(l));
@@ -417,8 +443,8 @@ impl App {
             });
         });
         card(ui, |ui| {
-            heading(ui, "Anders aussehen, wenn stumm ist:");
-            pick_target(ui, "zustand", &mut k.state, &audio);
+            heading(ui, "Anders aussehen, wenn stumm oder aktiv:");
+            pick_target(ui, "zustand", &mut k.state, &audio, &info);
             if !k.state.is_none() {
                 let mut label = k.on_label.clone().unwrap_or_else(|| k.label.clone());
                 row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut label).desired_width(ui.available_width() - 10.0)); });
@@ -433,7 +459,7 @@ impl App {
         });
         card(ui, |ui| {
             heading(ui, "Lange drücken");
-            edit_actions(ui, "halten", &mut k.hold, &pages, &audio);
+            edit_actions(ui, "halten", &mut k.hold, &pages, &audio, &info);
         });
         self.cfg.pages[page].keys[i] = k;
     }
@@ -444,12 +470,13 @@ impl App {
         }
         let pages: Vec<String> = self.cfg.pages.iter().map(|p| p.name.clone()).collect();
         let audio = self.audio.clone();
+        let info = self.links.clone();
         for (key, title) in [(name.to_string(), "Drücken"), (format!("{name}_hold"), "Lange drücken")] {
             card(ui, |ui| {
                 heading(ui, title);
                 let old = self.cfg.button(&key);
                 let mut list = old.clone();
-                edit_actions(ui, &key, &mut list, &pages, &audio);
+                edit_actions(ui, &key, &mut list, &pages, &audio, &info);
                 if list != old {
                     self.cfg.buttons.insert(key.clone(), list);
                 }

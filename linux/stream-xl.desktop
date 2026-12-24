@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Stream XL
+GenericName=Hercules Konfigurator
+Comment=Tasten, Regler und Display des Hercules Stream 200 XLR einrichten
+Exec=stream-xl
+Icon=stream-xl
+StartupWMClass=stream-xl
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=Hercules;Stream;Stream 200 XLR;Mixer;Pegel;

@@ -161,7 +161,7 @@ X
   pactl set-default-source "hercules.${HERCULES_MIC:-linein}"
   echo "Fertig. Ausgaenge und Eingaenge:"
   { pactl list short sinks; pactl list short sources; } | awk '$2 ~ /^hercules\.[a-z]+$/ { print "  " $2 }'
-  echo "Weiter mit: bash $0 test"
+  echo "Weiter mit: stream-xl tontest"
 }
 
 # Nimmt ein Ausgang den Ton nicht ab, bleiben Videos nach einer Sekunde stehen.

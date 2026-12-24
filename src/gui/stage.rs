@@ -289,6 +289,8 @@ impl App {
             }
             (Pick::Knob(i), Load::Knob(from)) => page.knobs.swap(*i, *from),
             (Pick::Key(i), Load::Key(from)) => page.keys.swap(*i, *from),
+            (Pick::Key(i), Load::Action { action: Action::Link(l), label, icon }) => page.keys[*i] = link_key(l, label, icon),
+            (Pick::Key(i), Load::Target { target: Target::Link(l), label, icon }) => page.keys[*i] = link_key(l, label, icon),
             (Pick::Key(i), Load::Action { action, label, icon }) => {
                 let old = &page.keys[*i];
                 page.keys[*i] = Key { label: label.clone(), icon: icon.clone(), press: Actions(vec![action.clone()]), color: old.color, text_color: old.text_color, ..Key::default() };
@@ -312,6 +314,18 @@ impl App {
         self.view = View::Mixer;
         self.pick = Some(pick);
     }
+}
+
+/// Taste fuer eine Verbindung, die ihren Zustand mit Farbe und Licht zeigt
+fn link_key(link: &str, label: &str, icon: &str) -> Key {
+    let mut key = Key { label: label.into(), icon: icon.into(), press: Actions(vec![Action::Link(link.into())]), ..Key::default() };
+    if super::links::has_state(link) {
+        let red = link.starts_with("discord:") || link.starts_with("obs:input:") || matches!(link, "obs:record" | "obs:stream");
+        key.state = Target::Link(link.into());
+        key.on_color = Some(crate::config::Color(if red { [0xD0, 0x20, 0x20] } else { [0x30, 0xB0, 0xA0] }));
+        key.light = crate::config::Light::State;
+    }
+    key
 }
 
 /// Text mittig, zu lange werden wie auf dem Geraet gekuerzt
@@ -341,6 +355,7 @@ pub fn target_name(t: &Target) -> String {
         Target::Hw(i) => format!("Kanal {}", NAMES[*i]),
         Target::Sink(n) if n == "default" => "Standardausgang".into(),
         Target::Source(n) if n == "default" => "Standardmikrofon".into(),
+        Target::Link(l) => super::links::name(l),
         Target::App(n) | Target::Sink(n) | Target::Source(n) => n.clone(),
     }
 }

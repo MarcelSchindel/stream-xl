@@ -3,6 +3,7 @@ mod apps;
 mod client;
 mod inspector;
 mod library;
+mod links;
 mod stage;
 
 use crate::audio::Snapshot;
@@ -33,6 +34,7 @@ pub mod look {
 pub mod sym {
     pub const MIXER: &str = "\u{e432}";
     pub const WAVE: &str = "\u{e802}";
+    pub const LINKS: &str = "\u{eb5a}";
     pub const BOLT: &str = "\u{e2de}";
     pub const GEAR: &str = "\u{e272}";
     pub const MUTED: &str = "\u{e45a}";
@@ -134,6 +136,7 @@ enum View {
     Mixer,
     Sources,
     Actions,
+    Links,
     Settings,
 }
 
@@ -169,6 +172,8 @@ pub struct App {
     client: Client,
     live: Live,
     audio: Snapshot,
+    links: crate::links::Info,
+    access: crate::links::Access,
     view: View,
     page: usize,
     /// Seite, die das Geraet zuletzt gemeldet hat
@@ -196,6 +201,8 @@ pub struct App {
     message: Option<(String, Instant)>,
     /// Volumen, das gerade mit der Maus gezogen wird
     drag: Option<(Target, f32)>,
+    started: bool,
+    renewed: bool,
 }
 
 pub fn run() -> Result<(), String> {
@@ -222,9 +229,9 @@ impl App {
             painter_for: (cfg.display.font.clone(), cfg.display.font_size),
             stamp: modified(&path),
             before: cfg.clone(),
-            cfg, path, broken, client: Client::start(ctx.clone()), live: Live::default(), audio: Snapshot::default(), view: View::Mixer, page: 0, seen_page: 0,
+            cfg, path, broken, client: Client::start(ctx.clone()), live: Live::default(), audio: Snapshot::default(), links: Default::default(), access: crate::links::Access::load(), view: View::Mixer, page: 0, seen_page: 0,
             pick: None, undo: vec![], redo: vec![], edited: None, group: None, backup: false, icons: HashMap::new(), icon_budget: 0, backs: HashMap::new(),
-            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None,
+            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None, started: false, renewed: false,
         }
     }
 
@@ -399,6 +406,32 @@ impl App {
         });
     }
 
+    /// Dienst und Tonkanaele einrichten, im Hintergrund
+    fn setup(&mut self, ctx: &egui::Context) {
+        let script = crate::scripts().join("setup.sh");
+        if script.is_file() {
+            self.say("Richte Dienst und Tonkanäle ein, das dauert einen Moment …");
+            self.command_line(ctx, "bash", &[&script.to_string_lossy()], "Alles eingerichtet");
+        } else {
+            self.say("Die Einrichtung gibt es nur in der installierten Fassung");
+        }
+    }
+
+    /// Beim ersten Start einrichten, nach einem Update den Dienst erneuern
+    fn first_steps(&mut self, ctx: &egui::Context) {
+        if !self.started {
+            self.started = true;
+            let mark = self.path.with_file_name("eingerichtet");
+            if !mark.exists() && crate::scripts().join("setup.sh").is_file() {
+                self.setup(ctx);
+            }
+        }
+        if !self.renewed && self.client.online() && !self.live.version.is_empty() && self.live.version != env!("CARGO_PKG_VERSION") {
+            self.renewed = true;
+            self.command_line(ctx, "systemctl", &["--user", "restart", "stream-xl.service"], "Dienst nach dem Update neu gestartet");
+        }
+    }
+
     // ------------------------------------------------------------ Seiten
     fn fix_pages(&mut self, change: impl Fn(&mut PageRef) -> bool) {
         let keep = |a: &mut config::Actions| a.0.retain_mut(|a| if let Action::Page(p) = a { change(p) } else { true });
@@ -467,7 +500,7 @@ impl App {
         ui.add_space(18.0);
         ui.label(RichText::new("Stream XL").font(semi(22.0)));
         ui.add_space(20.0);
-        for (view, icon, text) in [(View::Mixer, sym::MIXER, "Mixer"), (View::Sources, sym::WAVE, "Audioquellen"), (View::Actions, sym::BOLT, "Aktionen"), (View::Settings, sym::GEAR, "Einstellungen")] {
+        for (view, icon, text) in [(View::Mixer, sym::MIXER, "Mixer"), (View::Sources, sym::WAVE, "Audioquellen"), (View::Actions, sym::BOLT, "Aktionen"), (View::Links, sym::LINKS, "Verbindungen"), (View::Settings, sym::GEAR, "Einstellungen")] {
             let on = self.view == view;
             let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), egui::Sense::click());
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, text));
@@ -566,7 +599,9 @@ fn modified(path: &PathBuf) -> Option<SystemTime> {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        (self.live, self.audio) = self.client.state();
+        (self.live, self.audio, self.links) = self.client.state();
+        links::learn(&self.links);
+        self.first_steps(&ctx);
         self.icon_budget = 16;
         if self.watch.changed() {
             self.programs = apps::installed();
@@ -615,6 +650,8 @@ impl eframe::App for App {
             self.banner(ui);
             if self.view == View::Settings {
                 self.settings(ui);
+            } else if self.view == View::Links {
+                self.connections(ui);
             } else {
                 self.topbar(ui);
                 self.stage(ui);

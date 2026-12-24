@@ -1,0 +1,55 @@
+name: Paket
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Werkzeuge
+        run: pacman -Syu --noconfirm git rust pkgconf libpulse pipewire-pulse python libglvnd libxkbcommon xdg-utils github-cli
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: target
+          key: arch-${{ hashFiles('Cargo.lock') }}
+
+      - name: Versionen vergleichen
+        run: |
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          paket=$(sed -n 's/^pkgver=//p' linux/PKGBUILD)
+          [ "$cargo" = "$paket" ] || { echo "Cargo.toml hat $cargo, PKGBUILD hat $paket"; exit 1; }
+          case "$GITHUB_REF" in refs/tags/*) [ "v$cargo" = "$GITHUB_REF_NAME" ] || { echo "Tag passt nicht zu $cargo"; exit 1; } ;; esac
+
+      - name: Bauen und testen
+        run: |
+          useradd -m bauer
+          chown -R bauer .
+          cd linux && sudo -u bauer makepkg --noconfirm
+          mkdir ../fertig && cp ./*.pkg.tar.zst ../fertig/stream-xl-x86_64.pkg.tar.zst
+
+      - name: Installieren
+        run: |
+          pacman -U --noconfirm fertig/*.pkg.tar.zst
+          stream-xl --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stream-xl
+          path: fertig/
+
+      - name: Veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" fertig/*.pkg.tar.zst --repo "$GITHUB_REPOSITORY" --title "Stream XL ${GITHUB_REF_NAME#v}" --generate-notes

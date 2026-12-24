@@ -11,6 +11,7 @@ use std::time::Duration;
 struct Inner {
     live: Live,
     audio: Snapshot,
+    links: crate::links::Info,
     out: Option<UnixStream>,
 }
 
@@ -28,6 +29,7 @@ impl Client {
                     for line in BufReader::new(stream).lines().map_while(Result::ok) {
                         match serde_json::from_str(&line) {
                             Ok(Event::Live(l)) => inner.lock().unwrap().live = l,
+                            Ok(Event::Links(l)) => inner.lock().unwrap().links = l,
                             Ok(Event::Audio(a)) => inner.lock().unwrap().audio = a,
                             Err(e) => eprintln!("Nachricht nicht verstanden: {e}"),
                         }
@@ -55,8 +57,8 @@ impl Client {
         self.0.lock().unwrap().out.is_some()
     }
 
-    pub fn state(&self) -> (Live, Snapshot) {
+    pub fn state(&self) -> (Live, Snapshot, crate::links::Info) {
         let inner = self.0.lock().unwrap();
-        (inner.live.clone(), inner.audio.clone())
+        (inner.live.clone(), inner.audio.clone(), inner.links.clone())
     }
 }

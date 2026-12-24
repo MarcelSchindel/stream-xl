@@ -12,6 +12,9 @@ use std::time::Duration;
 /// Was sich laufend aendert
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Live {
+    /// Version des Dienstes, nach einem Update kann noch die alte laufen
+    #[serde(default)]
+    pub version: String,
     pub connected: bool,
     pub virtual_mode: bool,
     pub page: usize,
@@ -33,6 +36,7 @@ pub struct Live {
 pub enum Event {
     Live(Live),
     Audio(Snapshot),
+    Links(crate::links::Info),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -47,6 +51,9 @@ pub enum Command {
     DefaultSink(String),
     DefaultSource(String),
     Reload,
+    /// Zugangsdaten neu lesen
+    Access,
+    Login(String),
 }
 
 pub fn socket() -> io::Result<PathBuf> {

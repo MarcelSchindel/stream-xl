@@ -82,6 +82,16 @@ impl App {
                     self.item(ui, &plain(LOOK[i].0, LOOK[i].1), &label, Load::Target { target: Target::Hw(i), label: label.clone(), icon: LOOK[i].0.into() });
                 }
             });
+            let more: Vec<String> = super::links::triggers(&self.links).into_iter().flat_map(|g| g.1).filter(|l| super::links::has_level(l)).collect();
+            if !more.is_empty() {
+                card(ui, |ui| {
+                    heading(ui, "Verbindungen");
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for l in more {
+                        self.item(ui, &plain(super::links::sign(&l), [0x50, 0x60, 0x80]), &super::links::name(&l), super::links::target_load(&l));
+                    }
+                });
+            }
             card(ui, |ui| {
                 heading(ui, "Standardgeräte");
                 for (title, list, now, sink) in [("Ausgang", &audio.sinks, &audio.default_sink, true), ("Mikrofon", &audio.sources, &audio.default_source, false)] {
@@ -154,9 +164,25 @@ impl App {
             list.push(("Programme", p.name.clone(), icon, Action::Run(p.exec.clone())));
         }
         list.retain(|i| i.1.to_lowercase().contains(&find));
+        let groups = super::links::triggers(&self.links);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            if list.is_empty() {
-                ui.label(soft("Nichts gefunden."));
+            for (group, items) in &groups {
+                let items: Vec<_> = items.iter().filter(|l| super::links::name(l).to_lowercase().contains(&find)).collect();
+                if !items.is_empty() {
+                    card(ui, |ui| {
+                        heading(ui, group);
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        for l in items {
+                            self.item(ui, &plain(super::links::sign(l), [0x50, 0x60, 0x80]), &super::links::short(l), super::links::action_load(l));
+                        }
+                    });
+                }
+            }
+            if groups.is_empty() {
+                super::links::hint(ui);
+            }
+            if list.is_empty() && !find.is_empty() {
+                ui.label(soft("Sonst nichts gefunden."));
             }
             for group in ["Ton", "Medien", "Gerät", "Eigene", "Programme"] {
                 let items: Vec<_> = list.iter().filter(|i| i.0 == group).collect();
@@ -223,8 +249,7 @@ impl App {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Dienst neu starten").clicked() { self.command_line(ui.ctx(), "systemctl", &["--user", "restart", "stream-xl.service"], "Dienst neu gestartet"); }
                     if ui.button("Tonkanäle neu einrichten").on_hover_text("Der Ton setzt dabei kurz aus").clicked() {
-                        let script = crate::config::home().join(".local/share/stream-xl/hercules-audio.sh");
-                        self.command_line(ui.ctx(), "bash", &[&script.to_string_lossy()], "Tonkanäle eingerichtet");
+                        self.setup(ui.ctx());
                     }
                     if ui.button("Konfigurationsdatei öffnen").clicked() { self.command_line(ui.ctx(), "xdg-open", &[&self.path.to_string_lossy()], "Geöffnet"); }
                 });
