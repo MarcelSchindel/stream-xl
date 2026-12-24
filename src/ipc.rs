@@ -29,6 +29,8 @@ pub struct Live {
     pub keys: [bool; 4],
     /// 0 bis 255
     pub levels: [[u8; 2]; 4],
+    /// Dasselbe fuer den Mix, der gerade nicht aktiv ist. Nur fuer Geraetekanaele.
+    pub other_levels: [[u8; 2]; 4],
     pub mute_all: bool,
     pub config_error: Option<String>,
 }

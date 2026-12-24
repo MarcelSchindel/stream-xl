@@ -103,11 +103,22 @@ impl App {
             meter.on_hover_cursor(if value.is_some() { CursorIcon::ResizeVertical } else { CursorIcon::PointingHand });
 
             let empty = knob.is_empty();
-            if !empty {
-                for (side, dx) in [(0, -13.0), (1, 4.0)] {
-                    let bar = rect(mid + dx, top, 9.0, bottom - top);
+            // Wie am Geraet: links und rechts liegen aneinander, mit zwei Mixen steht Creator links und Audience rechts
+            let here = live.page == self.page;
+            let active = (if here { live.levels[i] } else { [0; 2] }, value, true);
+            let scales = match self.mixes(&knob.target) {
+                Some(both) => {
+                    let other = (if here { live.other_levels[i] } else { [0; 2] }, Some(both[1 - live.mix.min(1)]), false);
+                    if live.mix == 0 { vec![(-17.0, active), (17.0, other)] } else { vec![(-17.0, other), (17.0, active)] }
+                }
+                None => vec![(0.0, active)],
+            };
+            for (x, (levels, value, active)) in scales.into_iter().filter(|_| !empty) {
+                let x = mid + x;
+                for (side, dx) in [(0, -10.0), (1, 0.6)] {
+                    let bar = rect(x + dx, top, 9.4, bottom - top);
                     p.rect_filled(bar, 1.5 * z, Color32::from_black_alpha(110));
-                    let level = if live.page == self.page { live.levels[i][side] as f32 / 255.0 } else { 0.0 };
+                    let level = levels[side] as f32 / 255.0;
                     let steps = 18;
                     let gap = 1.2 * z;
                     let h = bar.height() / steps as f32;
@@ -115,21 +126,17 @@ impl App {
                         let on = (s as f32 + 0.5) / (steps as f32) < level;
                         let c = if !on { Color32::from_white_alpha(18) } else if s >= steps - 3 { look::WARN } else { color(shown.color) };
                         let y = bar.max.y - (s + 1) as f32 * h;
-                        p.rect_filled(Rect::from_min_size(pos2(bar.min.x, y + gap / 2.0), vec2(bar.width(), h - gap)), 0.5 * z, c);
+                        p.rect_filled(Rect::from_min_size(pos2(bar.min.x, y + gap / 2.0), vec2(bar.width(), h - gap)), 0.5 * z, if on && !active { c.gamma_multiply(0.55) } else { c });
                     }
                 }
-            }
-            // Der andere Mix als schwache Marke
-            if let Some(both) = self.mixes(&knob.target) {
-                let y = bottom - both[1 - live.mix.min(1)].clamp(0, FULL) as f32 / FULL as f32 * (bottom - top);
-                p.line_segment([at(mid - 15.0, y), at(mid + 15.0, y)], Stroke::new(1.2 * z, Color32::from_white_alpha(90)));
-            }
-            if let Some(v) = value {
+                let Some(v) = value else { continue };
                 let part = v.clamp(0, FULL) as f32 / FULL as f32;
                 let y = bottom - part * (bottom - top);
-                p.line_segment([at(mid - 19.0, y), at(mid + 19.0, y)], Stroke::new(2.0 * z, Color32::WHITE));
-                if hovered || self.drag.as_ref().is_some_and(|d| d.0 == knob.target) {
-                    p.text(at(mid + 21.0, y), Align2::LEFT_CENTER, format!("{:.0}", part * 100.0), semi(9.0 * z), Color32::WHITE);
+                let line = if active { Stroke::new(2.0 * z, Color32::WHITE) } else { Stroke::new(1.5 * z, Color32::from_white_alpha(120)) };
+                p.line_segment([at(x - 13.0, y), at(x + 13.0, y)], line);
+                if active && (hovered || self.drag.as_ref().is_some_and(|d| d.0 == knob.target)) {
+                    let (tx, side) = if x < mid { (x - 15.0, Align2::RIGHT_CENTER) } else { (x + 15.0, Align2::LEFT_CENTER) };
+                    p.text(at(tx, y), side, format!("{:.0}", part * 100.0), semi(9.0 * z), Color32::WHITE);
                 }
             }
             if empty {

@@ -55,6 +55,7 @@ struct Service {
     later: Vec<(Instant, Actions)>,
     screens: HashMap<String, Vec<u8>>,
     levels: [[u8; 2]; 4],
+    other_levels: [[u8; 2]; 4],
     taps: HashSet<Tap>,
     error: Option<String>,
     linked: bool,
@@ -356,20 +357,27 @@ impl Service {
             self.taps = taps;
         }
         for i in 0..4 {
-            let (volume, muted) = self.get(&knobs[i].target).unwrap_or((FULL, false));
-            let mut peak = [0f32; 2];
-            for (tap, pair, scale) in &points[i] {
-                let level = self.audio.level(tap, *pair);
-                // Gemessen wird vor dem Regler, angezeigt wird, was danach zu hoeren ist
+            let heard = |(volume, muted): (i32, bool)| {
                 let part = volume as f32 / FULL as f32;
-                let gain = match (scale, matches!(tap, Tap::HardwareOut | Tap::HardwareIn)) {
-                    (false, _) => 1.0,
-                    (true, true) => part * part,
-                    (true, false) => part * part * part,
-                };
-                peak = [peak[0].max(level[0] * gain), peak[1].max(level[1] * gain)];
-            }
-            let bar = peak.map(|p| if muted { 0 } else { scale(p, self.cfg.display.meter) });
+                let mut peak = [0f32; 2];
+                for (tap, pair, scale) in &points[i] {
+                    let level = self.audio.level(tap, *pair);
+                    // Gemessen wird vor dem Regler, angezeigt wird, was danach zu hoeren ist
+                    let gain = match (scale, matches!(tap, Tap::HardwareOut | Tap::HardwareIn)) {
+                        (false, _) => 1.0,
+                        (true, true) => part * part,
+                        (true, false) => part * part * part,
+                    };
+                    peak = [peak[0].max(level[0] * gain), peak[1].max(level[1] * gain)];
+                }
+                peak.map(|p| if muted { 0 } else { scale(p, self.cfg.display.meter) })
+            };
+            let bar = heard(self.get(&knobs[i].target).unwrap_or((FULL, false)));
+            let other = match self.resolve(&knobs[i].target) {
+                Target::Hw(c) if watched => heard(self.channel(c, 1 - self.now.mix)),
+                _ => [0; 2],
+            };
+            self.other_levels[i] = other;
             self.levels[i] = bar;
             if !knobs[i].target.is_none() && self.shown.level[i] != Some(bar) {
                 self.send(proto::SLOT, proto::level(i, bar[0] as u32, bar[1] as u32))?;
@@ -522,6 +530,7 @@ impl Service {
             knobs: std::array::from_fn(|i| self.get(&page.knobs[i].target)),
             keys: std::array::from_fn(|i| self.active(&page.keys[i].state)),
             levels: self.levels,
+            other_levels: self.other_levels,
             mute_all: self.mute_before.is_some(),
             config_error: self.error.clone(),
         }
@@ -592,7 +601,7 @@ pub fn run() -> Result<(), String> {
         links: Links::start(cfg.links()),
         cfg, path, dev: None, audio, virtual_mode, page: 0, now: Status::default(), last: Status::default(), snap: Snapshot::default(),
         snap_version: 0, shown: Shown::default(), held: HashMap::new(), turn: [0; 4], mute_before: None, sinks_before: vec![], later: vec![],
-        screens: HashMap::new(), levels: [[0; 2]; 4], taps: HashSet::new(), error: None, linked: false, own_change: None,
+        screens: HashMap::new(), levels: [[0; 2]; 4], other_levels: [[0; 2]; 4], taps: HashSet::new(), error: None, linked: false, own_change: None,
     };
     let mut search = Instant::now();
     let mut programs = config::ProgramWatch::new();

@@ -66,10 +66,10 @@ Zugangsdaten liegen nur auf deinem Rechner, lesbar nur für deinen Benutzer.
 
 | | |
 | --- | --- |
-| ✅ | Display, Regler, Tasten und Pegel am echten Gerät, in einer CachyOS-VM |
+| ✅ | Display, Regler, Tasten und Pegel am echten Gerät |
+| ✅ | Ton und Mikrofon direkt über das Gerät |
+| ✅ | Creator- und Audience-Mix, wahlweise mit einer oder zwei Skalen |
 | ✅ | Discord, OBS, Home Assistant und Twitch verbunden |
-| 🧪 | Ton direkt über das Gerät, ohne VM |
-| 🧪 | Creator- und Audience-Mix getrennt regeln |
 | 🚧 | Quelle für den Line Out wählen |
 
 ## Für Entwickler
