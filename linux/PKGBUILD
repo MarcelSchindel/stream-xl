@@ -1,6 +1,6 @@
 # Baut aus dem Quellcode dieses Repos: cd linux && makepkg -si
 pkgname=stream-xl
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Inoffizielle Linux-App fuer das Hercules Stream 200 XLR"
 arch=(x86_64)

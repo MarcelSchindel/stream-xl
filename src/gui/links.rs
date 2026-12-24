@@ -171,7 +171,15 @@ fn field(ui: &mut Ui, label: &str, text: &mut String, hint: &str, secret: bool) 
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(120.0, 30.0), egui::Sense::hover());
         ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), look::SOFT);
-        ui.add(TextEdit::singleline(text).password(secret).hint_text(hint).desired_width(ui.available_width() - 10.0));
+        let r = ui.add(TextEdit::singleline(text).password(secret).hint_text(hint).desired_width(ui.available_width() - 10.0));
+        let mut paste = false;
+        r.context_menu(|ui| paste = ui.button("Einfügen").clicked());
+        if paste {
+            // Ersetzt den bisherigen Inhalt
+            text.clear();
+            r.request_focus();
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
     });
 }
 
@@ -213,6 +221,7 @@ impl App {
     }
 
     fn connection(&mut self, ui: &mut Ui, n: &'static str) {
+        let mut open = None;
         let a = &mut self.access;
         match n {
             "discord" => {
@@ -221,7 +230,7 @@ impl App {
                     ui.label(format!("2. Unter „OAuth2“ bei „Redirects“ {} eintragen und speichern.", "http://localhost"));
                     ui.label("3. Dort Client-ID und Client-Secret kopieren und hier einfügen.");
                     ui.label("4. „Anmelden“ drücken und die Anfrage in Discord bestätigen.");
-                    ui.hyperlink_to("Entwicklerportal öffnen", "https://discord.com/developers/applications");
+                    if ui.link("Entwicklerportal öffnen").clicked() { open = Some("https://discord.com/developers/applications"); }
                     ui.label(soft("Funktioniert mit der normalen Discord-App, nicht mit Discord im Browser oder Vesktop."));
                 });
                 field(ui, "Client-ID", &mut a.discord.client_id, "", false);
@@ -247,10 +256,13 @@ impl App {
                     ui.label("1. In der Twitch-Entwicklerkonsole eine Anwendung registrieren.");
                     ui.label("2. Weiterleitungs-URL: http://localhost, Clienttyp: Öffentlich.");
                     ui.label("3. Die Client-ID hier einfügen, „Anmelden“ drücken und den Code im Browser bestätigen.");
-                    ui.hyperlink_to("Entwicklerkonsole öffnen", "https://dev.twitch.tv/console/apps");
+                    if ui.link("Entwicklerkonsole öffnen").clicked() { open = Some("https://dev.twitch.tv/console/apps"); }
                 });
                 field(ui, "Client-ID", &mut a.twitch.client_id, "", false);
             }
+        }
+        if let Some(url) = open {
+            self.command_line(ui.ctx(), "xdg-open", &[url], "Im Browser geöffnet");
         }
         let login = matches!(n, "discord" | "twitch");
         ui.horizontal(|ui| {
