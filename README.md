@@ -20,8 +20,10 @@ Kein Produkt von Hercules oder Guillemot. Benutzung auf eigene Gefahr.
 | Bereich | Stand |
 | --- | --- |
 | Steuerprotokoll | bytegleich mit der Python-Fassung, die am echten Gerät läuft |
-| Rust-Dienst und App | mit simuliertem Gerät und echtem PipeWire getestet, **am echten Gerät noch nicht** |
+| Rust-Dienst und App | läuft am echten Gerät in einer CachyOS-VM (VMware) |
 | Ton direkt über das Gerät | noch nicht bestätigt, bisher nur über den VM-Modus |
+
+Gemessen in dieser VM mit 4 Kernen (100 % = ein Kern): Dienst 0,9 % CPU und 5 MB, App-Fenster 1,8 % CPU und 32 MB.
 
 ## Installieren
 
