@@ -1,7 +1,6 @@
 //! Installierte Programme aus den Startmenue-Eintraegen
-use crate::config::home;
+use crate::config::program_dirs;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
@@ -37,14 +36,8 @@ pub fn parse(text: &str) -> Option<Program> {
 }
 
 pub fn installed() -> Vec<Program> {
-    let dirs = [
-        home().join(".local/share/applications"),
-        home().join(".local/share/flatpak/exports/share/applications"),
-        PathBuf::from("/var/lib/flatpak/exports/share/applications"),
-        PathBuf::from("/usr/share/applications"),
-    ];
     let mut out: BTreeMap<std::ffi::OsString, Program> = BTreeMap::new();
-    for file in dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten() {
+    for file in program_dirs().iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten() {
         if file.path().extension().is_some_and(|e| e == "desktop") && !out.contains_key(&file.file_name()) {
             if let Some(p) = std::fs::read_to_string(file.path()).ok().and_then(|t| parse(&t)) {
                 let mut p = p;

@@ -188,6 +188,7 @@ pub struct App {
     icon_budget: u32,
     backs: HashMap<String, TextureHandle>,
     programs: Vec<apps::Program>,
+    watch: config::ProgramWatch,
     search: String,
     new_rule: String,
     notes: mpsc::Receiver<Note>,
@@ -223,7 +224,7 @@ impl App {
             before: cfg.clone(),
             cfg, path, broken, client: Client::start(ctx.clone()), live: Live::default(), audio: Snapshot::default(), view: View::Mixer, page: 0, seen_page: 0,
             pick: None, undo: vec![], redo: vec![], edited: None, group: None, backup: false, icons: HashMap::new(), icon_budget: 0, backs: HashMap::new(),
-            programs: apps::installed(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None,
+            programs: apps::installed(), watch: config::ProgramWatch::new(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None,
         }
     }
 
@@ -567,6 +568,11 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         (self.live, self.audio) = self.client.state();
         self.icon_budget = 16;
+        if self.watch.changed() {
+            self.programs = apps::installed();
+            self.icons.clear();
+        }
+        ctx.request_repaint_after(config::ProgramWatch::EVERY);
         self.receive();
         self.check_file();
         // Seitenwechsel am Geraet uebernehmen

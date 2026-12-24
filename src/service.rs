@@ -519,6 +519,7 @@ pub fn run() -> Result<(), String> {
         screens: HashMap::new(), levels: [[0; 2]; 4], taps: HashSet::new(), error: None,
     };
     let mut search = Instant::now();
+    let mut programs = config::ProgramWatch::new();
     let mut next_level = Instant::now();
     let mut next_file = Instant::now();
     let mut waiting = false;
@@ -563,6 +564,14 @@ pub fn run() -> Result<(), String> {
             if new.is_some() && new != seen {
                 seen = new;
                 done = done.and_then(|_| s.reload());
+            }
+        }
+        if programs.changed() {
+            // Felder mit Programmsymbol neu zeichnen, falls es das Symbol jetzt gibt
+            let named = |l: &Look| l.icon.chars().count() > 3;
+            for i in 0..4 {
+                if s.shown.knob[i].as_ref().is_some_and(|k| named(&k.0)) { s.shown.knob[i] = None; }
+                if s.shown.key[i].as_ref().is_some_and(named) { s.shown.key[i] = None; }
             }
         }
         let tick = now >= next_level;

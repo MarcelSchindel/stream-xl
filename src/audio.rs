@@ -531,8 +531,15 @@ fn ask(ctx: &Context, reply: &Rc<RefCell<Snapshot>>, open: &Rc<Cell<u32>>) {
     });
 }
 
-/// Die Suche auf der Platte nur einmal je Name
+/// Nicht bei jeder Aenderung auf der Platte suchen
 fn has_icon(name: &str) -> bool {
-    static SEEN: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
-    *SEEN.lock().unwrap().entry(name.into()).or_insert_with(|| crate::paint::find_icon(name).is_some())
+    static SEEN: Mutex<BTreeMap<String, (bool, Option<Instant>)>> = Mutex::new(BTreeMap::new());
+    let mut seen = SEEN.lock().unwrap();
+    // Was fehlt, kann inzwischen installiert sein
+    if let Some((found, _)) = seen.get(name).filter(|(found, at)| *found || at.is_some_and(|t| t.elapsed() < Duration::from_secs(30))) {
+        return *found;
+    }
+    let found = crate::paint::find_icon(name).is_some();
+    seen.insert(name.into(), (found, Some(Instant::now())));
+    found
 }

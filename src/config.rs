@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::time::{Duration, Instant, SystemTime};
 
 pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
@@ -27,6 +28,54 @@ pub fn expand(text: &str) -> PathBuf {
     match text.strip_prefix("~/") {
         Some(rest) => home().join(rest),
         None => text.into(),
+    }
+}
+
+/// Ordner mit den Startmenue-Eintraegen
+pub fn program_dirs() -> [PathBuf; 4] {
+    [
+        home().join(".local/share/applications"),
+        home().join(".local/share/flatpak/exports/share/applications"),
+        "/var/lib/flatpak/exports/share/applications".into(),
+        "/usr/share/applications".into(),
+    ]
+}
+
+/// Bemerkt, wenn Programme dazukommen oder verschwinden
+pub struct ProgramWatch {
+    stamps: Vec<Option<SystemTime>>,
+    next: Instant,
+    /// Symbole kommen beim Installieren oft erst nach dem Eintrag, deshalb mehrmals nachsehen
+    again: Vec<Instant>,
+}
+
+impl ProgramWatch {
+    pub const EVERY: Duration = Duration::from_secs(2);
+
+    pub fn new() -> Self {
+        Self { stamps: Self::look(), next: Instant::now() + Self::EVERY, again: vec![] }
+    }
+
+    fn look() -> Vec<Option<SystemTime>> {
+        program_dirs().iter().map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok()).collect()
+    }
+
+    /// true, wenn Programme und Symbole neu gelesen werden sollten
+    pub fn changed(&mut self) -> bool {
+        let now = Instant::now();
+        if now < self.next {
+            return false;
+        }
+        self.next = now + Self::EVERY;
+        let new = Self::look();
+        if new != self.stamps {
+            self.stamps = new;
+            self.again = [3, 10, 30].map(|s| now + Duration::from_secs(s)).to_vec();
+            return true;
+        }
+        let before = self.again.len();
+        self.again.retain(|t| *t > now);
+        self.again.len() < before
     }
 }
 
