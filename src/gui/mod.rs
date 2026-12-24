@@ -52,6 +52,7 @@ pub mod sym {
     pub const DOWN: &str = "\u{e136}";
     pub const GRIP: &str = "\u{eae2}";
     pub const PLAY: &str = "\u{e3d0}";
+    pub const APP: &str = "\u{e5da}";
     pub const SEARCH: &str = "\u{e30c}";
     pub const ALERT: &str = "\u{e4e0}";
 }
@@ -183,6 +184,8 @@ pub struct App {
     painter: Painter,
     painter_for: (String, i64),
     icons: HashMap<(Look, u32), TextureHandle>,
+    /// In diesem Bild noch erlaubte neue Symbole, damit lange Listen nicht ruckeln
+    icon_budget: u32,
     backs: HashMap<String, TextureHandle>,
     programs: Vec<apps::Program>,
     search: String,
@@ -219,7 +222,7 @@ impl App {
             stamp: modified(&path),
             before: cfg.clone(),
             cfg, path, broken, client: Client::start(ctx.clone()), live: Live::default(), audio: Snapshot::default(), view: View::Mixer, page: 0, seen_page: 0,
-            pick: None, undo: vec![], redo: vec![], edited: None, group: None, backup: false, icons: HashMap::new(), backs: HashMap::new(),
+            pick: None, undo: vec![], redo: vec![], edited: None, group: None, backup: false, icons: HashMap::new(), icon_budget: 0, backs: HashMap::new(),
             programs: apps::installed(), search: String::new(), new_rule: String::new(), notes, note, message: None, drag: None,
         }
     }
@@ -245,10 +248,15 @@ impl App {
         }
         // Beschriftung und Schriftfarbe aendern das Symbol nicht
         let key = (Look { label: String::new(), text_color: look.color, ..look.clone() }, size);
-        if self.icons.len() > 400 {
+        if self.icons.len() > 1500 {
             self.icons.clear();
         }
         if !self.icons.contains_key(&key) {
+            if self.icon_budget == 0 {
+                ctx.request_repaint();
+                return None;
+            }
+            self.icon_budget -= 1;
             let img = self.painter.icon(look, size);
             let img = egui::ColorImage::from_rgba_unmultiplied([size as usize; 2], img.as_raw());
             self.icons.insert(key.clone(), ctx.load_texture("symbol", img, egui::TextureOptions::LINEAR));
@@ -502,7 +510,8 @@ impl App {
                 if r.clicked() {
                     act = Some(Box::new(move |s| s.go(i)));
                 }
-                r.context_menu(|ui| {
+                // Bleibt beim Klick ins Namensfeld offen
+                egui::Popup::context_menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                     let mut text = name.clone();
                     ui.label(soft("Name der Seite"));
                     if ui.add(egui::TextEdit::singleline(&mut text).margin(Margin::symmetric(8, 6))).changed() && !text.trim().is_empty() && !["next", "previous"].contains(&text.as_str()) && !self.cfg.pages.iter().any(|p| p.name == text) {
@@ -557,6 +566,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         (self.live, self.audio) = self.client.state();
+        self.icon_budget = 16;
         self.receive();
         self.check_file();
         // Seitenwechsel am Geraet uebernehmen

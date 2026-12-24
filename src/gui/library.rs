@@ -8,7 +8,7 @@ use crate::proto::{FULL, HARDWARE};
 use eframe::egui::{self, ComboBox, CursorIcon, RichText, Sense, Slider, TextEdit, Ui, vec2};
 
 fn plain(icon: &str, color: [u8; 3]) -> Look {
-    Look { label: String::new(), icon: icon.into(), color: Color(color), text_color: Color([255; 3]) }
+    Look { label: String::new(), icon: icon.into(), color: Color(color), text_color: Color([255; 3]), dim: false }
 }
 
 impl App {
@@ -42,7 +42,7 @@ impl App {
                 for a in &audio.apps {
                     ui.push_id(a.index, |ui| {
                         let name = a.names.first().cloned().unwrap_or_default();
-                        let icon = if a.icon.is_empty() { name.chars().take(1).collect::<String>().to_uppercase() } else { format!("app:{}", a.icon) };
+                        let icon = if let Some(p) = super::apps::find(&self.programs, &a.names) { p.icon_text() } else if a.icon.is_empty() { name.chars().take(1).collect::<String>().to_uppercase() } else { format!("app:{}", a.icon) };
                         self.item(ui, &plain(&icon, [0x50, 0x60, 0x80]), &name, Load::Target { target: Target::App(name.clone()), label: name.clone(), icon: icon.clone() });
                         ui.horizontal(|ui| {
                             let t = Target::App(name.clone());
@@ -150,7 +150,7 @@ impl App {
         list.push(("Eigene", "Befehl starten".into(), ">_".into(), Action::Run("konsole".into())));
         list.push(("Eigene", "Webseite öffnen".into(), "www".into(), Action::Open("https://".into())));
         for p in &self.programs {
-            let icon = if p.icon.starts_with('/') { p.icon.clone() } else if p.icon.is_empty() { "?".into() } else { format!("app:{}", p.icon) };
+            let icon = if p.icon.is_empty() { "?".into() } else { p.icon_text() };
             list.push(("Programme", p.name.clone(), icon, Action::Run(p.exec.clone())));
         }
         list.retain(|i| i.1.to_lowercase().contains(&find));

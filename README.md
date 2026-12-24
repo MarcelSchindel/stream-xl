@@ -12,7 +12,7 @@ Kein Produkt von Hercules oder Guillemot. Benutzung auf eigene Gefahr.
 - Lautstärke von Gerätekanälen, einzelnen Programmen oder Standardgeräten regeln
 - Programme und Aktionen per Ziehen auf Regler und Tasten legen
 - Tasten: Programme starten, Webseiten öffnen, Medien steuern, stumm schalten, Seite wechseln, mehrere Aktionen nacheinander, langes Drücken
-- Eigene Texte, Symbole, Farben und Hintergrundbilder
+- Eigene Texte, Farben, Bilder und die Symbole installierter Programme (stumm werden sie grau)
 - Programme automatisch auf einen Kanal legen, zum Beispiel Discord immer auf Chat
 
 ## Stand

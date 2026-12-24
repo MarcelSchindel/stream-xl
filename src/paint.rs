@@ -95,7 +95,14 @@ impl Painter {
         let count = look.icon.chars().count();
         let name = look.icon.strip_prefix("app:").unwrap_or(&look.icon);
         if count > 3 {
-            if let Some(img) = find_icon(name).and_then(|p| load_icon(&p, size)) {
+            if let Some(mut img) = find_icon(name).and_then(|p| load_icon(&p, size)) {
+                if look.dim {
+                    for p in img.pixels_mut() {
+                        let [r, g, b, a] = p.0;
+                        let gray = ((r as u32 * 3 + g as u32 * 6 + b as u32) / 10) as u8;
+                        p.0 = [gray, gray, gray, (a as u32 * 55 / 100) as u8];
+                    }
+                }
                 return img;
             }
         }
@@ -165,10 +172,17 @@ pub fn find_icon(name: &str) -> Option<PathBuf> {
     if name.is_empty() || name.contains('/') || name.contains("..") {
         return None;
     }
-    let mut tries: Vec<String> = ["64x64", "48x48", "128x128", "256x256", "512x512", "32x32"].iter().map(|s| format!("hicolor/{s}/apps/{name}.png")).collect();
-    tries.extend(
-        ["hicolor/scalable/apps", "breeze/apps/48", "breeze/apps/64", "Papirus/64x64/apps", "breeze/preferences/32"].iter().map(|d| format!("{d}/{name}.svg")),
-    );
+    let mut tries: Vec<String> = Vec::new();
+    for theme in std::iter::once(desktop_theme()).chain(["hicolor", "breeze", "breeze-dark", "Papirus", "Adwaita"]) {
+        for size in ["64", "48", "128", "256", "512", "96", "32"] {
+            for kind in ["apps", "places", "devices", "categories"] {
+                tries.push(format!("{theme}/{size}x{size}/{kind}/{name}.png"));
+                tries.push(format!("{theme}/{size}x{size}/{kind}/{name}.svg"));
+                tries.push(format!("{theme}/{kind}/{size}/{name}.svg"));
+            }
+        }
+        tries.extend([format!("{theme}/scalable/apps/{name}.svg"), format!("{theme}/apps/scalable/{name}.svg"), format!("{theme}/preferences/32/{name}.svg")]);
+    }
     tries.extend([format!("{name}.png"), format!("{name}.svg")]);
     let roots = [
         home().join(".local/share/icons"),
@@ -178,6 +192,16 @@ pub fn find_icon(name: &str) -> Option<PathBuf> {
     ];
     let pixmaps = ["png", "svg"].map(|e| PathBuf::from(format!("/usr/share/pixmaps/{name}.{e}")));
     roots.iter().flat_map(|r| tries.iter().map(move |t| r.join(t))).chain(pixmaps).find(|p| p.is_file())
+}
+
+/// In KDE eingestelltes Symbolthema
+fn desktop_theme() -> &'static str {
+    static THEME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    THEME.get_or_init(|| {
+        let text = std::fs::read_to_string(crate::config::base_dir().join("kdeglobals")).unwrap_or_default();
+        let part = text.lines().skip_while(|l| l.trim() != "[Icons]").skip(1).take_while(|l| !l.starts_with('['));
+        part.filter_map(|l| l.strip_prefix("Theme=")).map(|t| t.trim().to_string()).find(|t| !t.is_empty() && !t.contains('/')).unwrap_or_else(|| "hicolor".into())
+    })
 }
 
 fn load_icon(path: &Path, size: u32) -> Option<RgbaImage> {

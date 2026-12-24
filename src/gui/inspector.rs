@@ -2,7 +2,7 @@
 use super::stage::target_name;
 use super::{App, Note, Pick, card, heading, look, semi, soft, sym};
 use crate::audio::Snapshot;
-use crate::config::{Action, Actions, Color, Key, Knob, Light, PageRef, Target, Volume};
+use crate::config::{Action, Actions, Color, Key, Knob, Light, Look, PageRef, Target, Volume};
 use crate::ipc::Command;
 use crate::proto::FULL;
 use eframe::egui::{self, Color32, ComboBox, DragValue, RichText, Slider, TextEdit, Ui};
@@ -235,20 +235,78 @@ impl App {
         });
     }
 
-    fn icon_row(&self, ui: &mut Ui, icon: &mut String, note: impl FnOnce(std::path::PathBuf) -> Note + Send + 'static) {
+    fn icon_row(&mut self, ui: &mut Ui, icon: &mut String, color: Color, note: impl FnOnce(std::path::PathBuf) -> Note + Send + 'static) {
         row(ui, "Symbol", |ui| {
-            let w = ui.available_width() - 92.0;
-            let shown = icon.rsplit('/').next().unwrap_or("").to_string();
-            if icon.contains('/') {
-                ui.add(egui::Label::new(shown).truncate()).on_hover_text(icon.as_str());
-                if ui.button(sym::CLOSE).clicked() { icon.clear(); }
-            } else {
-                ui.add(TextEdit::singleline(icon).desired_width(w)).on_hover_text("1 bis 3 Zeichen oder app:firefox für das Symbol eines Programms");
+            let (r, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
+            let look = Look { label: String::new(), icon: icon.clone(), color, text_color: color, dim: false };
+            if let Some(t) = self.icon(ui.ctx(), &look, 64) {
+                egui::Image::new((t.id(), r.size())).paint_at(ui, r);
             }
+            let name = icon.strip_prefix("app:").or(icon.contains('/').then(|| icon.rsplit('/').next().unwrap_or(""))).map(str::to_string);
+            if let Some(name) = name {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(sym::CLOSE).on_hover_text("Symbol entfernen").clicked() { icon.clear(); }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.add(egui::Label::new(name).truncate()));
+                });
+            } else {
+                ui.add(TextEdit::singleline(icon).desired_width(ui.available_width() - 10.0).hint_text("1 bis 3 Zeichen"));
+            }
+        });
+        row(ui, "", |ui| {
+            let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::containers::menu::MenuButton::new(format!("{} Programm", sym::APP)).config(config).ui(ui, |ui| {
+                if let Some(new) = self.program_icons(ui) {
+                    *icon = new;
+                    ui.close();
+                }
+            });
             if ui.button(format!("{} Bild", sym::FOLDER)).clicked() {
                 self.ask_file(ui.ctx(), "Symbol wählen", PICTURES, note);
             }
         });
+    }
+
+    /// Symbole aller installierten Programme zum Anklicken
+    fn program_icons(&mut self, ui: &mut Ui) -> Option<String> {
+        const SIZE: f32 = 44.0;
+        ui.set_width(6.0 * SIZE + 14.0);
+        let search = ui.add(TextEdit::singleline(&mut self.search).hint_text("Suchen").margin(egui::Margin::symmetric(8, 6)).desired_width(f32::INFINITY));
+        if ui.memory(|m| m.focused().is_none()) {
+            search.request_focus();
+        }
+        let find = self.search.trim().to_lowercase();
+        let mut seen = std::collections::BTreeSet::new();
+        let list: Vec<(String, String)> = self.programs.iter().filter(|p| !p.icon.is_empty() && p.name.to_lowercase().contains(&find) && seen.insert(p.icon.clone())).map(|p| (p.name.clone(), p.icon_text())).collect();
+        if list.is_empty() {
+            ui.label(soft("Kein installiertes Programm gefunden."));
+        }
+        let mut chosen = None;
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        egui::ScrollArea::vertical().max_height(6.0 * SIZE).show_rows(ui, SIZE, list.len().div_ceil(6), |ui, rows| {
+            for line in list.chunks(6).skip(rows.start).take(rows.len()) {
+                ui.horizontal(|ui| {
+                    for (name, icon) in line {
+                        let (r, b) = ui.allocate_exact_size(egui::vec2(SIZE, SIZE), egui::Sense::click());
+                        b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                        if b.hovered() {
+                            ui.painter().rect_filled(r.shrink(2.0), 7.0, look::RAISED);
+                        }
+                        let look = Look { label: String::new(), icon: icon.clone(), color: Color([0x50, 0x60, 0x80]), text_color: Color([255; 3]), dim: false };
+                        if let Some(t) = self.icon(ui.ctx(), &look, 64) {
+                            let at = egui::Rect::from_center_size(r.center(), egui::vec2(30.0, 30.0));
+                            egui::Image::new((t.id(), at.size())).paint_at(ui, at);
+                        }
+                        if b.on_hover_text(name).clicked() {
+                            chosen = Some(icon.clone());
+                        }
+                    }
+                });
+            }
+        });
+        if chosen.is_some() {
+            self.search.clear();
+        }
+        chosen
     }
 
     fn knob(&mut self, ui: &mut Ui, i: usize) {
@@ -258,7 +316,15 @@ impl App {
         let audio = self.audio.clone();
         card(ui, |ui| {
             heading(ui, "Regelt");
+            let before = k.target.clone();
             pick_target(ui, "regelt", &mut k.target, &audio);
+            // Leeres Feld gleich passend beschriften
+            if let (Target::App(name), true) = (&k.target, k.target != before && k.label.is_empty() && k.icon.is_empty()) {
+                let names = audio.apps.iter().find(|a| a.matches(name)).map_or(vec![name.clone()], |a| a.names.clone());
+                if let Some(p) = super::apps::find(&self.programs, &names) {
+                    (k.label, k.icon) = (p.name.clone(), p.icon_text());
+                }
+            }
             if let (Some((v, muted)), false) = (self.live.knobs[i], k.target.is_none()) {
                 ui.horizontal(|ui| {
                     let mut p = v as f32 / FULL as f32 * 100.0;
@@ -277,7 +343,7 @@ impl App {
         card(ui, |ui| {
             heading(ui, "Aussehen");
             row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut k.label).desired_width(ui.available_width() - 10.0)); });
-            self.icon_row(ui, &mut k.icon, move |f| Note::KnobIcon(page, i, f));
+            self.icon_row(ui, &mut k.icon, k.color, move |f| Note::KnobIcon(page, i, f));
             color_row(ui, "Farbe", &mut k.color);
             color_row(ui, "Wenn stumm", &mut k.muted_color);
             color_row(ui, "Schrift", &mut k.text_color);
@@ -338,7 +404,7 @@ impl App {
         card(ui, |ui| {
             heading(ui, "Aussehen");
             row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut k.label).desired_width(ui.available_width() - 10.0)); });
-            self.icon_row(ui, &mut k.icon, move |f| Note::KeyIcon(page, i, false, f));
+            self.icon_row(ui, &mut k.icon, k.color, move |f| Note::KeyIcon(page, i, false, f));
             color_row(ui, "Farbe", &mut k.color);
             color_row(ui, "Schrift", &mut k.text_color);
             row(ui, "Licht", |ui| {
@@ -358,7 +424,7 @@ impl App {
                 row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut label).desired_width(ui.available_width() - 10.0)); });
                 k.on_label = (label != k.label).then_some(label);
                 let mut icon = k.on_icon.clone().unwrap_or_else(|| k.icon.clone());
-                self.icon_row(ui, &mut icon, move |f| Note::KeyIcon(page, i, true, f));
+                self.icon_row(ui, &mut icon, k.on_color.unwrap_or(k.color), move |f| Note::KeyIcon(page, i, true, f));
                 k.on_icon = (icon != k.icon).then_some(icon);
                 let mut c = k.on_color.unwrap_or(k.color);
                 color_row(ui, "Farbe", &mut c);

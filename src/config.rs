@@ -226,6 +226,8 @@ pub struct Look {
     pub icon: String,
     pub color: Color,
     pub text_color: Color,
+    /// Bildsymbole grau und blass zeigen, zum Beispiel wenn stumm
+    pub dim: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -268,7 +270,7 @@ impl Default for Knob {
 
 impl Knob {
     pub fn look(&self, muted: bool) -> Look {
-        Look { label: self.label.clone(), icon: self.icon.clone(), color: if muted { self.muted_color } else { self.color }, text_color: self.text_color }
+        Look { label: self.label.clone(), icon: self.icon.clone(), color: if muted { self.muted_color } else { self.color }, text_color: self.text_color, dim: muted }
     }
 
     pub fn press(&self) -> Actions {
@@ -348,7 +350,7 @@ impl Default for Key {
 
 impl Key {
     pub fn look(&self, on: bool) -> Look {
-        let off = Look { label: self.label.clone(), icon: self.icon.clone(), color: self.color, text_color: self.text_color };
+        let off = Look { label: self.label.clone(), icon: self.icon.clone(), color: self.color, text_color: self.text_color, dim: false };
         if !on {
             return off;
         }
@@ -357,6 +359,8 @@ impl Key {
             icon: self.on_icon.clone().unwrap_or(off.icon),
             color: self.on_color.unwrap_or(off.color),
             text_color: self.on_text_color.unwrap_or(off.text_color),
+            // Ohne eigenes Symbol soll man den Zustand trotzdem sehen
+            dim: self.on_icon.is_none(),
         }
     }
 
