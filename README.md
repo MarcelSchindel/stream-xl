@@ -27,20 +27,20 @@
 
 ## Installieren
 
-Für Arch und CachyOS. Paket unter [Releases](https://github.com/MarcelSchindel/stream-xl/releases/latest) herunterladen, dann:
+Für Arch und CachyOS:
 
 ```sh
+curl -LO https://github.com/MarcelSchindel/stream-xl/releases/latest/download/stream-xl-x86_64.pkg.tar.zst
 sudo pacman -U stream-xl-x86_64.pkg.tar.zst
 ```
 
 **Stream XL** im Startmenü öffnen, fertig. Den Rest richtet die App beim ersten Start ein.
+Zum Aktualisieren dieselben zwei Zeilen noch einmal ausführen, deine Belegung bleibt.
 
 <details>
-<summary>Aktualisieren, entfernen, selbst bauen</summary>
+<summary>Entfernen, selbst bauen</summary>
 
 ```sh
-sudo pacman -U stream-xl-x86_64.pkg.tar.zst   # aktualisieren, die Belegung bleibt
-
 stream-xl unsetup                             # Dienst und Tonkanäle entfernen
 sudo pacman -R stream-xl
 
