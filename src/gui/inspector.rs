@@ -484,13 +484,9 @@ impl App {
         if name == "mix" {
             card(ui, |ui| {
                 heading(ui, "Am Gerät aktiv");
-                ui.horizontal(|ui| {
-                    for (mix, text) in [(0, "Creator"), (1, "Audience")] {
-                        if ui.add_enabled(self.live.connected, egui::Button::selectable(self.live.mix == mix, text)).clicked() {
-                            self.client.send(Command::Mix(mix));
-                        }
-                    }
-                });
+                let text = if !self.live.connected { "Nicht verbunden" } else if self.live.mix == 0 { "Creator" } else { "Audience" };
+                ui.label(egui::RichText::new(text).color(look::ACCENT).strong());
+                ui.label(soft("Umschalten geht nur mit der großen Taste am Gerät."));
                 ui.label(soft("Die Regler ändern den aktiven Mix, und er läuft auf der Kopfhörer-Buchse. Am Line Out kommt unabhängig davon immer derselbe Mix heraus."));
             });
         }

@@ -53,7 +53,7 @@ Tasten: `0x01` Stumm, `0x02` Seite, `0x04` Creator/Audience, `0x08` Kette, `0x10
 
 | w1 | Wirkung |
 | --- | --- |
-| 1 | aktiver Mix: w2 = Byte 96 und 97 des Status, `0x300` Creator (mitgeschnitten), `0x200` Audience (aus dem Status abgeleitet) |
+| 1 | unklar. Die Windows-App schickt beim Start w2 = `0x300`. Mit `0x200` wechselt der Mix nicht, das Umschalten per Software ist noch nicht bekannt |
 | 4 | stumm: w6 Maske, w7 Wert |
 | 6 | Lautstärke: w4 Maske, w5 f32 in dB (`40·log10(v/10000)`), w6 Stumm-Maske, w7 Stumm-Wert |
 

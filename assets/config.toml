@@ -10,8 +10,8 @@ background = "#0c1426 #04060c"     # Farbe, Verlauf "#oben #unten" oder Bild "~/
 font = ""                         # eigene Schrift: "/pfad/zur/schrift.ttf"
 font_size = 12                    # 6 bis 16
 meter = "db"                      # Pegelbalken: db, linear oder off
+both_mixes = true                 # Creator und Audience nebeneinander, false: nur der aktive Mix
 hold_ms = 500                     # ab wann eine Taste als "gehalten" zaehlt
-# start_mix = "creator"           # aktiver Mix beim Verbinden: creator oder audience, sonst unveraendert
 
 # Sonstige Tasten. Zu jeder gibt es auch NAME_hold fuer langes Druecken.
 # mix (Creator/Audience) und link (Kette) schaltet das Geraet zusaetzlich selbst.

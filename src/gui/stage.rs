@@ -261,7 +261,7 @@ impl App {
     /// Lautstaerke in Creator und Audience. In der VM gibt es fuer Ausgaenge nur eine.
     pub(super) fn mixes(&self, t: &Target) -> Option<[i32; 2]> {
         match t {
-            Target::Hw(i) if self.live.connected && !(self.live.virtual_mode && *i >= 3) => Some([self.live.channels[*i].0, self.live.audience[*i].0]),
+            Target::Hw(i) if self.live.connected && self.cfg.display.both_mixes && !(self.live.virtual_mode && *i >= 3) => Some([self.live.channels[*i].0, self.live.audience[*i].0]),
             _ => None,
         }
     }

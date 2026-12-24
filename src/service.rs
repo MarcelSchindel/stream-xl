@@ -1,6 +1,6 @@
 //! Der Dienst: verbindet Geraet, Ton und Oberflaeche
 use crate::audio::{Audio, Snapshot, Tap};
-use crate::config::{self, Action, Actions, Config, Look, Meter, StartMix, Target};
+use crate::config::{self, Action, Actions, Config, Look, Meter, Target};
 use crate::device::Device;
 use crate::links::Links;
 use crate::ipc::{Command, Event, Live, Server};
@@ -82,7 +82,8 @@ impl Service {
     fn code(&self, i: usize) -> u8 {
         let knob = &self.cfg.pages[self.page].knobs[i];
         match knob.code() {
-            c if c < NO_TARGET && !matches!(self.resolve(&knob.target), Target::Hw(_)) => NO_TARGET,
+            // Fuer eigene Ziele zeichnet das Geraet nur eine Skala, fuer seine Kanaele zwei
+            c if c < NO_TARGET && (!self.cfg.display.both_mixes || !matches!(self.resolve(&knob.target), Target::Hw(_))) => NO_TARGET,
             c => c,
         }
     }
@@ -236,13 +237,6 @@ impl Service {
     }
 
     // ------------------------------------------------------------ Anzeige
-    fn choose_mix(&mut self, mix: usize) -> io::Result<()> {
-        if mix < 2 && self.dev.is_some() && self.now.mix != mix {
-            self.send(proto::MIXER, proto::active_mix(mix, self.now.route[0]))?;
-        }
-        Ok(())
-    }
-
     /// Ohne diese Begruessung bleibt das Geraet bei seinem Startbild
     fn wake(&mut self) -> io::Result<()> {
         if let Some(d) = &mut self.dev {
@@ -252,10 +246,6 @@ impl Service {
             self.last = self.now.clone();
         }
         self.linked = false;
-        match self.cfg.display.start_mix {
-            StartMix::Keep => {}
-            m => self.choose_mix((m == StartMix::Audience) as usize)?,
-        }
         self.show_background(0x0A)?;
         self.send(proto::SYSTEM, proto::brightness(self.brightness as u32))?;
         self.show_page(self.page, true)?;
@@ -454,7 +444,6 @@ impl Service {
             Command::Mute(t, on) => self.set_mute(&t, on),
             Command::MixVolume(i, mix, v) if i < 8 && mix < 2 && self.dev.is_some() => self.set_channel(i, mix, v),
             Command::MixVolume(..) => Ok(()),
-            Command::Mix(m) => self.choose_mix(m),
             Command::Page(i) if i < self.cfg.pages.len() && i != self.page => self.show_page(i, false),
             Command::Page(_) => Ok(()),
             Command::MuteAll => self.toggle_all(),
@@ -499,6 +488,10 @@ impl Service {
         }
         if old.background(old_page) != self.cfg.background(page) {
             self.show_background(0x0C)?;
+            return self.show_page(page, true);
+        }
+        if old.display.both_mixes != self.cfg.display.both_mixes {
+            self.linked = false;
             return self.show_page(page, true);
         }
         let (a, b) = (&old.pages[old_page], &self.cfg.pages[page]);

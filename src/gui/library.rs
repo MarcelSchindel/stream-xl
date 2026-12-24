@@ -228,6 +228,14 @@ impl App {
                     if !f.is_empty() && ui.button(sym::CLOSE).clicked() { f.clear(); }
                     if ui.button(format!("{} Datei", sym::FOLDER)).clicked() { self.ask_file(ui.ctx(), "Schrift wählen", &["ttf", "otf"], Note::Font); }
                 });
+                line(ui, "Skalen", |ui| {
+                    for (b, t) in [(false, "Nur aktiver Mix"), (true, "Creator und Audience")] {
+                        ui.selectable_value(&mut self.cfg.display.both_mixes, b, t);
+                    }
+                });
+                if !self.cfg.display.both_mixes {
+                    ui.label(soft("Eine Skala je Regler, für den Mix, den du hörst. Die Ketten-Taste wirkt dann nicht auf die Regler."));
+                }
                 line(ui, "Pegel", |ui| {
                     for (m, t) in [(Meter::Db, "Dezibel"), (Meter::Linear, "Linear"), (Meter::Off, "Aus")] {
                         ui.selectable_value(&mut self.cfg.display.meter, m, t);
@@ -235,13 +243,7 @@ impl App {
                 });
             });
             card(ui, |ui| {
-                heading(ui, "Tasten und Mix");
-                line(ui, "Mix beim Start", |ui| {
-                    use crate::config::StartMix as M;
-                    for (m, t) in [(M::Keep, "Nicht ändern"), (M::Creator, "Creator"), (M::Audience, "Audience")] {
-                        ui.selectable_value(&mut self.cfg.display.start_mix, m, t);
-                    }
-                });
+                heading(ui, "Tasten");
                 line(ui, "Lang ab", |ui| { ui.add(Slider::new(&mut self.cfg.display.hold_ms, 200..=1500).suffix(" ms")); });
                 ui.label(soft("Die Tasten rechts am Gerät richtest du im Mixer ein: einfach anklicken."));
             });

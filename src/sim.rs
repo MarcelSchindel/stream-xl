@@ -154,7 +154,6 @@ impl crate::device::Link for Sim {
                 reply[97] = 3 - self.mix as u8;
                 reply[100..102].copy_from_slice(&self.muted.to_le_bytes());
             }
-            (proto::MIXER, 1) => self.mix = (body[9] == 2) as usize,
             (proto::MIXER, 4) => self.muted = self.muted & !(w(6) as u16) | (w(7) & w(6)) as u16,
             (proto::MIXER, 6) => {
                 let value = 10f32.powf(f32::from_bits(w(5)) / 40.0) * FULL as f32;

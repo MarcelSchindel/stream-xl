@@ -48,8 +48,6 @@ pub enum Command {
     Mute(Target, bool),
     /// Geraetekanal, Mix, Lautstaerke
     MixVolume(usize, usize, i32),
-    /// Mix am Geraet waehlen
-    Mix(usize),
     Page(usize),
     MuteAll,
     Do(Actions),
