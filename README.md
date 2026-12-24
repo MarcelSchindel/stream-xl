@@ -8,7 +8,7 @@
 
 [![Paket](https://github.com/MarcelSchindel/stream-xl/actions/workflows/paket.yml/badge.svg)](https://github.com/MarcelSchindel/stream-xl/actions/workflows/paket.yml)
 [![Version](https://img.shields.io/github/v/release/MarcelSchindel/stream-xl?label=Version&color=2fc4b2)](https://github.com/MarcelSchindel/stream-xl/releases/latest)
-![Rust](https://img.shields.io/badge/Rust-0,9_%25_CPU-f26d5b)
+![Arch und CachyOS](https://img.shields.io/badge/Arch%20%7C%20CachyOS-1793d1?logo=archlinux&logoColor=white)
 
 <img src="docs/app.png" width="820" alt="Stream XL mit Mixer, Live-Pegeln und Tasten">
 
@@ -23,6 +23,7 @@
 | 🎨 **Eigenes Display** | Seiten, Farben, Bilder und die Symbole deiner Programme |
 | 🔀 **Feste Kanäle** | Discord immer auf Chat, Spotify immer auf Music |
 | 🔌 **Verbindungen** | Discord, OBS, Home Assistant und Twitch |
+| ⚡ **Sparsam** | In Rust geschrieben, der Dienst braucht rund 1 % eines CPU-Kerns |
 
 ## Installieren
 
