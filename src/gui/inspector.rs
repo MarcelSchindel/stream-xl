@@ -1,0 +1,397 @@
+//! Rechte Spalte: das ausgewaehlte Feld einrichten
+use super::stage::target_name;
+use super::{App, Note, Pick, card, heading, look, semi, soft, sym};
+use crate::audio::Snapshot;
+use crate::config::{Action, Actions, Color, Key, Knob, Light, PageRef, Target, Volume};
+use crate::ipc::Command;
+use crate::proto::FULL;
+use eframe::egui::{self, Color32, ComboBox, DragValue, RichText, Slider, TextEdit, Ui};
+
+const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "svg", "bmp", "gif"];
+const SWATCHES: [&str; 8] = ["#40a0f8", "#50d060", "#f0b030", "#f85030", "#e060a0", "#b070f8", "#30b0a0", "#909090"];
+
+pub fn extra_name(name: &str) -> &'static str {
+    match name {
+        "mute" => "Stumm-Taste",
+        "page" => "Seiten-Taste",
+        "link" => "Ketten-Taste",
+        "mix" => "Creator / Audience",
+        _ => "Kopfhörer-Regler",
+    }
+}
+
+pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(80.0, 30.0), egui::Sense::hover());
+        ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), look::SOFT);
+        add(ui);
+    });
+}
+
+fn color_row(ui: &mut Ui, label: &str, c: &mut Color) {
+    row(ui, label, |ui| {
+        ui.color_edit_button_srgb(&mut c.0);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for s in SWATCHES {
+            let v: Color = s.parse().unwrap();
+            let (r, b) = ui.allocate_exact_size(egui::vec2(15.0, 17.0), egui::Sense::click());
+            ui.painter().circle_filled(r.center(), if b.hovered() { 7.5 } else { 6.5 }, super::stage::color(v));
+            if *c == v {
+                ui.painter().circle_stroke(r.center(), 7.5, egui::Stroke::new(1.5, Color32::WHITE));
+            }
+            if b.clicked() {
+                *c = v;
+            }
+        }
+    });
+}
+
+pub fn pick_target(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, t: &mut Target, audio: &Snapshot) {
+    let width = ui.available_width();
+    ui.vertical(|ui| {
+        ComboBox::from_id_salt(&id).width(width).selected_text(target_name(t)).height(420.0).show_ui(ui, |ui| {
+            ui.selectable_value(t, Target::None, "Nichts");
+            ui.label(soft("Ausgänge des Geräts"));
+            for i in 3..8 {
+                ui.selectable_value(t, Target::Hw(i), target_name(&Target::Hw(i)));
+            }
+            ui.label(soft("Eingänge des Geräts"));
+            for i in 0..3 {
+                ui.selectable_value(t, Target::Hw(i), target_name(&Target::Hw(i)));
+            }
+            ui.label(soft("System"));
+            ui.selectable_value(t, Target::Sink("default".into()), "Standardausgang");
+            ui.selectable_value(t, Target::Source("default".into()), "Standardmikrofon");
+            ui.label(soft("Programme"));
+            let mut seen = std::collections::BTreeSet::new();
+            for a in audio.apps.iter().filter_map(|a| a.names.first()).filter(|n| seen.insert(n.to_string())) {
+                ui.selectable_value(t, Target::App(a.clone()), a);
+            }
+            if ui.selectable_label(false, "Anderes Programm …").clicked() {
+                *t = Target::App("Name".into());
+            }
+        });
+        if let Target::App(name) = t {
+            let mut text = name.clone();
+            let r = ui.add(TextEdit::singleline(&mut text).desired_width(width - 10.0).hint_text("Name des Programms"));
+            r.on_hover_text("Ein Teil des Namens genügt, zum Beispiel discord");
+            if text != *name && !text.trim().is_empty() {
+                *name = text;
+            }
+        }
+    });
+}
+
+fn kinds() -> [(&'static str, Action); 11] {
+    [
+        ("Programm oder Befehl starten", Action::Run("firefox".into())),
+        ("Webseite oder Datei öffnen", Action::Open("https://".into())),
+        ("Medien steuern", Action::Media("play-pause".into())),
+        ("Stumm umschalten", Action::ToggleMute(Target::Source("default".into()))),
+        ("Stumm schalten", Action::Mute(Target::Source("default".into()))),
+        ("Ton einschalten", Action::Unmute(Target::Source("default".into()))),
+        ("Lautstärke ändern", Action::Volume(Volume { target: Target::Sink("default".into()), step: Some(5.0), set: None })),
+        ("Seite wechseln", Action::Page(PageRef::Name("next".into()))),
+        ("Helligkeit", Action::Brightness(40)),
+        ("Alles stumm schalten", Action::MuteAll),
+        ("Kurz warten", Action::Wait(0.5)),
+    ]
+}
+
+fn kind_name(a: &Action) -> &'static str {
+    kinds().into_iter().find(|(_, k)| std::mem::discriminant(k) == std::mem::discriminant(a)).map_or("", |k| k.0)
+}
+
+pub fn media_name(m: &str) -> &str {
+    match m {
+        "play-pause" => "Wiedergabe / Pause",
+        "play" => "Wiedergabe",
+        "pause" => "Pause",
+        "stop" => "Stopp",
+        "next" => "Nächster Titel",
+        "previous" => "Vorheriger Titel",
+        other => other,
+    }
+}
+
+/// Liste von Aktionen bearbeiten
+fn edit_actions(ui: &mut Ui, id: &str, list: &mut Actions, pages: &[String], audio: &Snapshot) {
+    let mut change: Option<(usize, i8)> = None;
+    let count = list.0.len();
+    for (i, a) in list.0.iter_mut().enumerate() {
+        ui.push_id((id, i), |ui| {
+            egui::Frame::new().fill(look::BACK).corner_radius(8).inner_margin(8).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(kind_name(a)).font(semi(13.0)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(6.0, 4.0);
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        if ui.button(sym::CLOSE).on_hover_text("Entfernen").clicked() { change = Some((i, 0)); }
+                        if i + 1 < count && ui.button(sym::DOWN).clicked() { change = Some((i, 1)); }
+                        if i > 0 && ui.button(sym::UP).clicked() { change = Some((i, -1)); }
+                    });
+                });
+                let w = ui.available_width();
+                match a {
+                    Action::Run(t) | Action::Open(t) => {
+                        let mut text = t.clone();
+                        ui.add(TextEdit::singleline(&mut text).desired_width(w - 10.0));
+                        if text != *t && !text.trim().is_empty() {
+                            *t = text;
+                        }
+                    }
+                    Action::Media(m) => {
+                        ComboBox::from_id_salt("medien").width(w).selected_text(media_name(m)).show_ui(ui, |ui| {
+                            for k in crate::config::MEDIA {
+                                ui.selectable_value(m, k.to_string(), media_name(k));
+                            }
+                        });
+                    }
+                    Action::Mute(t) | Action::Unmute(t) | Action::ToggleMute(t) => pick_target(ui, "ziel", t, audio),
+                    Action::Volume(v) => {
+                        pick_target(ui, "ziel", &mut v.target, audio);
+                        ui.horizontal(|ui| {
+                            let mut fixed = v.set.is_some();
+                            ui.selectable_value(&mut fixed, false, "Schritt");
+                            ui.selectable_value(&mut fixed, true, "Fest auf");
+                            if fixed != v.set.is_some() {
+                                (v.set, v.step) = if fixed { (Some(50.0), None) } else { (None, Some(5.0)) };
+                            }
+                            if let Some(s) = &mut v.set { ui.add(DragValue::new(s).range(0.0..=100.0).suffix(" %")); }
+                            if let Some(s) = &mut v.step { ui.add(DragValue::new(s).range(-100.0..=100.0).suffix(" %")).on_hover_text("Negativ macht leiser"); }
+                        });
+                    }
+                    Action::Page(p) => {
+                        let name = |p: &PageRef| match p {
+                            PageRef::Name(n) if n == "next" => "Nächste Seite".to_string(),
+                            PageRef::Name(n) if n == "previous" => "Vorherige Seite".to_string(),
+                            PageRef::Name(n) => n.clone(),
+                            PageRef::Nr(i) => pages.get((*i - 1).max(0) as usize).cloned().unwrap_or_default(),
+                        };
+                        ComboBox::from_id_salt("seite").width(w).selected_text(name(p)).show_ui(ui, |ui| {
+                            for n in ["next", "previous"].into_iter().chain(pages.iter().map(String::as_str)) {
+                                let v = PageRef::Name(n.into());
+                                let text = name(&v);
+                                ui.selectable_value(p, v, text);
+                            }
+                        });
+                    }
+                    Action::Brightness(b) => {
+                        let mut back = *b < 0;
+                        let mut v = b.abs().max(1);
+                        ui.add(Slider::new(&mut v, 1..=100).suffix(" %"));
+                        ui.checkbox(&mut back, "Beim nächsten Mal wieder normal");
+                        *b = if back { -v } else { v };
+                    }
+                    Action::Wait(s) => { ui.add(Slider::new(s, 0.0..=10.0).suffix(" s")); }
+                    Action::MuteAll => {}
+                }
+            });
+        });
+    }
+    match change {
+        Some((i, 0)) => drop(list.0.remove(i)),
+        Some((i, d)) => list.0.swap(i, (i as isize + d as isize) as usize),
+        None => {}
+    }
+    ui.menu_button(format!("{}  Aktion hinzufügen", sym::PLUS), |ui| {
+        for (name, a) in kinds() {
+            if ui.button(name).clicked() {
+                list.0.push(a);
+                ui.close();
+            }
+        }
+    });
+}
+
+impl App {
+    pub(super) fn inspector(&mut self, ui: &mut Ui) {
+        let Some(pick) = self.pick.clone() else { return };
+        let title = match &pick {
+            Pick::Knob(i) => format!("Regler {}", i + 1),
+            Pick::Key(i) => format!("Taste {}", i + 1),
+            Pick::Extra(n) => extra_name(n).to_string(),
+        };
+        ui.horizontal(|ui| {
+            ui.heading(title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(sym::CLOSE).on_hover_text("Schließen").clicked() { self.pick = None; }
+                match pick {
+                    Pick::Knob(i) if ui.button(sym::TRASH).on_hover_text("Regler leeren").clicked() => self.page().knobs[i] = Knob::default(),
+                    Pick::Key(i) if ui.button(sym::TRASH).on_hover_text("Taste leeren").clicked() => self.page().keys[i] = Key::default(),
+                    _ => {}
+                }
+            });
+        });
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical().auto_shrink(false).id_salt((self.page, title_id(&pick))).show(ui, |ui| {
+            match pick {
+                Pick::Knob(i) => self.knob(ui, i),
+                Pick::Key(i) => self.key(ui, i),
+                Pick::Extra(n) => self.special(ui, n),
+            }
+            ui.add_space(16.0);
+        });
+    }
+
+    fn icon_row(&self, ui: &mut Ui, icon: &mut String, note: impl FnOnce(std::path::PathBuf) -> Note + Send + 'static) {
+        row(ui, "Symbol", |ui| {
+            let w = ui.available_width() - 92.0;
+            let shown = icon.rsplit('/').next().unwrap_or("").to_string();
+            if icon.contains('/') {
+                ui.add(egui::Label::new(shown).truncate()).on_hover_text(icon.as_str());
+                if ui.button(sym::CLOSE).clicked() { icon.clear(); }
+            } else {
+                ui.add(TextEdit::singleline(icon).desired_width(w)).on_hover_text("1 bis 3 Zeichen oder app:firefox für das Symbol eines Programms");
+            }
+            if ui.button(format!("{} Bild", sym::FOLDER)).clicked() {
+                self.ask_file(ui.ctx(), "Symbol wählen", PICTURES, note);
+            }
+        });
+    }
+
+    fn knob(&mut self, ui: &mut Ui, i: usize) {
+        let page = self.page;
+        let mut k = self.cfg.pages[page].knobs[i].clone();
+        let pages: Vec<String> = self.cfg.pages.iter().map(|p| p.name.clone()).collect();
+        let audio = self.audio.clone();
+        card(ui, |ui| {
+            heading(ui, "Regelt");
+            pick_target(ui, "regelt", &mut k.target, &audio);
+            if let (Some((v, muted)), false) = (self.live.knobs[i], k.target.is_none()) {
+                ui.horizontal(|ui| {
+                    let mut p = v as f32 / FULL as f32 * 100.0;
+                    if ui.button(RichText::new(if muted { sym::MUTED } else { sym::SOUND }).color(if muted { look::WARN } else { look::TEXT })).on_hover_text("Stumm schalten").clicked() {
+                        self.client.send(Command::Mute(k.target.clone(), !muted));
+                    }
+                    ui.spacing_mut().slider_width = ui.available_width() - 62.0;
+                    if ui.add(Slider::new(&mut p, 0.0..=100.0).fixed_decimals(0).suffix(" %")).changed() {
+                        self.client.send(Command::Volume(k.target.clone(), (p * 100.0) as i32));
+                    }
+                });
+            } else if matches!(k.target, Target::App(_)) {
+                ui.label(soft("Das Programm gibt gerade keinen Ton aus."));
+            }
+        });
+        card(ui, |ui| {
+            heading(ui, "Aussehen");
+            row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut k.label).desired_width(ui.available_width() - 10.0)); });
+            self.icon_row(ui, &mut k.icon, move |f| Note::KnobIcon(page, i, f));
+            color_row(ui, "Farbe", &mut k.color);
+            color_row(ui, "Wenn stumm", &mut k.muted_color);
+            color_row(ui, "Schrift", &mut k.text_color);
+        });
+        card(ui, |ui| {
+            heading(ui, "Drücken");
+            let mut own = k.press.is_some() || k.target.is_none();
+            if !k.target.is_none() {
+                ui.checkbox(&mut own, "Eigene Aktion statt Stummschalten");
+            }
+            if own {
+                let mut list = k.press.clone().unwrap_or_default();
+                edit_actions(ui, "druecken", &mut list, &pages, &audio);
+                k.press = if list.0.is_empty() && k.target.is_none() { None } else { Some(list) };
+            } else {
+                k.press = None;
+            }
+        });
+        card(ui, |ui| {
+            heading(ui, "Lange drücken");
+            edit_actions(ui, "halten", &mut k.hold, &pages, &audio);
+        });
+        card(ui, |ui| {
+            heading(ui, "Drehen");
+            let mut own = k.turns();
+            let before = own;
+            ui.checkbox(&mut own, "Eigene Aktionen statt Lautstärke");
+            if own && !before {
+                k.left = Actions(vec![Action::Media("previous".into())]);
+                k.right = Actions(vec![Action::Media("next".into())]);
+            } else if !own {
+                (k.left, k.right) = Default::default();
+            }
+            if own {
+                ui.label(soft("Nach links"));
+                edit_actions(ui, "links", &mut k.left, &pages, &audio);
+                ui.label(soft("Nach rechts"));
+                edit_actions(ui, "rechts", &mut k.right, &pages, &audio);
+            } else if !matches!(k.target, Target::Hw(_) | Target::None) {
+                row(ui, "Schrittweite", |ui| { ui.add(DragValue::new(&mut k.step).range(0.05..=20.0).speed(0.05).suffix(" %")); });
+            }
+        });
+        self.cfg.pages[page].knobs[i] = k;
+    }
+
+    fn key(&mut self, ui: &mut Ui, i: usize) {
+        let page = self.page;
+        let mut k = self.cfg.pages[page].keys[i].clone();
+        let pages: Vec<String> = self.cfg.pages.iter().map(|p| p.name.clone()).collect();
+        let audio = self.audio.clone();
+        card(ui, |ui| {
+            heading(ui, "Drücken");
+            edit_actions(ui, "druecken", &mut k.press, &pages, &audio);
+            if !k.press.0.is_empty() && ui.button(format!("{}  Ausprobieren", sym::PLAY)).clicked() {
+                self.client.send(Command::Do(k.press.clone()));
+            }
+        });
+        card(ui, |ui| {
+            heading(ui, "Aussehen");
+            row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut k.label).desired_width(ui.available_width() - 10.0)); });
+            self.icon_row(ui, &mut k.icon, move |f| Note::KeyIcon(page, i, false, f));
+            color_row(ui, "Farbe", &mut k.color);
+            color_row(ui, "Schrift", &mut k.text_color);
+            row(ui, "Licht", |ui| {
+                let text = |l| match l { Light::Auto => "Wenn belegt", Light::On => "Immer an", Light::Off => "Aus", Light::State => "Wenn stumm" };
+                ComboBox::from_id_salt("licht").width(ui.available_width()).selected_text(text(k.light)).show_ui(ui, |ui| {
+                    for l in [Light::Auto, Light::On, Light::Off, Light::State] {
+                        ui.selectable_value(&mut k.light, l, text(l));
+                    }
+                });
+            });
+        });
+        card(ui, |ui| {
+            heading(ui, "Anders aussehen, wenn stumm ist:");
+            pick_target(ui, "zustand", &mut k.state, &audio);
+            if !k.state.is_none() {
+                let mut label = k.on_label.clone().unwrap_or_else(|| k.label.clone());
+                row(ui, "Text", |ui| { ui.add(TextEdit::singleline(&mut label).desired_width(ui.available_width() - 10.0)); });
+                k.on_label = (label != k.label).then_some(label);
+                let mut icon = k.on_icon.clone().unwrap_or_else(|| k.icon.clone());
+                self.icon_row(ui, &mut icon, move |f| Note::KeyIcon(page, i, true, f));
+                k.on_icon = (icon != k.icon).then_some(icon);
+                let mut c = k.on_color.unwrap_or(k.color);
+                color_row(ui, "Farbe", &mut c);
+                k.on_color = (c != k.color).then_some(c);
+            }
+        });
+        card(ui, |ui| {
+            heading(ui, "Lange drücken");
+            edit_actions(ui, "halten", &mut k.hold, &pages, &audio);
+        });
+        self.cfg.pages[page].keys[i] = k;
+    }
+
+    fn special(&mut self, ui: &mut Ui, name: &'static str) {
+        if matches!(name, "mix" | "link") {
+            ui.label(soft("Diese Taste schaltet das Gerät immer auch selbst. Hier legst du fest, was zusätzlich passiert."));
+        }
+        let pages: Vec<String> = self.cfg.pages.iter().map(|p| p.name.clone()).collect();
+        let audio = self.audio.clone();
+        for (key, title) in [(name.to_string(), "Drücken"), (format!("{name}_hold"), "Lange drücken")] {
+            card(ui, |ui| {
+                heading(ui, title);
+                let old = self.cfg.button(&key);
+                let mut list = old.clone();
+                edit_actions(ui, &key, &mut list, &pages, &audio);
+                if list != old {
+                    self.cfg.buttons.insert(key.clone(), list);
+                }
+            });
+        }
+    }
+}
+
+fn title_id(p: &Pick) -> String {
+    format!("{p:?}")
+}

@@ -1,0 +1,159 @@
+# Hercules Stream 200 XLR - Konfiguration
+# Bequemer geht es mit: hercules-stream gui
+# Speichern genuegt, das Display aktualisiert sich sofort.
+# Fehler gemacht? Dann laeuft die letzte gueltige Fassung weiter, und
+# "hercules-stream check" sagt dir, was nicht stimmt.
+
+[display]
+brightness = 100                  # 1 bis 100
+background = "#0c1426 #04060c"     # Farbe, Verlauf "#oben #unten" oder Bild "~/Bilder/x.png"
+font = ""                         # eigene Schrift: "/pfad/zur/schrift.ttf"
+font_size = 12                    # 6 bis 16
+meter = "db"                      # Pegelbalken: db, linear oder off
+hold_ms = 500                     # ab wann eine Taste als "gehalten" zaehlt
+
+# Sonstige Tasten. Zu jeder gibt es auch NAME_hold fuer langes Druecken.
+# mix (Creator/Audience) und link (Kette) schaltet das Geraet zusaetzlich selbst.
+[buttons]
+mute = "mute_all"
+page = { page = "next" }
+page_hold = { page = 1 }
+headphone = "none"                # grossen Regler druecken
+mix = "none"
+link = "none"
+
+# Programme automatisch auf einen Kanal legen: system, game, music, chat, aux.
+# Namen zeigt "hercules-stream apps", ein Teil des Namens genuegt.
+[routing]
+discord = "chat"
+vesktop = "chat"
+webrtc = "chat"
+spotify = "music"
+steam = "game"
+
+# ----------------------------------------------------------------------------
+# Seiten: beliebig viele, je 4 Regler (page.knob) und 4 Tasten (page.key)
+#
+# target / state   hw:mic hw:linein hw:auxin hw:system hw:game hw:music hw:chat hw:aux
+#                  app:discord        ein Programm
+#                  sink:default       Standardausgang    source:default  Standardmikrofon
+# icon             1 bis 3 Zeichen, "app:firefox" oder "~/Bilder/icon.png"
+# color            "#rrggbb", text_color fuer die Schrift
+#
+# Aktionen fuer press (druecken), hold (halten), left/right (Regler drehen):
+#   { run = "firefox" }                    beliebiger Befehl
+#   { open = "https://twitch.tv" }         Webseite, Datei oder Ordner
+#   { media = "play-pause" }               play pause stop next previous
+#   { toggle_mute = "hw:mic" }             auch mute, unmute
+#   { volume = { target = "app:spotify", step = 5 } }   oder set = 50
+#   { page = "next" }                      previous, Name oder Nummer
+#   { brightness = 40 }                    mit -40 zwischen 40 und normal wechseln
+#   { wait = 0.5 }                         Pause innerhalb einer Liste
+#   "mute_all"  "none"
+#   [ {...}, {...} ]                       mehrere nacheinander
+#
+# Tasten mit Zustand: state = "hw:mic" und on_label, on_icon, on_color, on_text_color
+# gelten, solange das Ziel stumm ist. light = auto, on, off oder state.
+# ----------------------------------------------------------------------------
+
+[[page]]
+name = "Mixer"
+
+[[page.knob]]
+label = "System"
+icon = "S"
+color = "#40a0f8"
+target = "hw:system"              # druecken schaltet stumm, ausser du setzt press
+
+[[page.knob]]
+label = "Game"
+icon = "G"
+color = "#f85030"
+target = "hw:game"
+
+[[page.knob]]
+label = "Music"
+icon = "M"
+color = "#50d060"
+target = "hw:music"
+
+[[page.knob]]
+label = "Chat"
+icon = "C"
+color = "#b070f8"
+target = "hw:chat"
+
+[[page.key]]
+label = "Mikro an"
+icon = "MIC"
+color = "#309050"
+state = "source:default"
+on_label = "Mikro aus"
+on_color = "#d02020"
+press = { toggle_mute = "source:default" }
+
+[[page.key]]
+label = "Play/Pause"
+icon = "▶"
+press = { media = "play-pause" }
+hold = { media = "stop" }
+
+[[page.key]]
+label = "Weiter"
+icon = "»"
+press = { media = "next" }
+hold = { media = "previous" }
+
+[[page.key]]
+label = "Terminal"
+icon = ">_"
+press = { run = "xdg-terminal-exec || konsole || alacritty" }
+
+# ----------------------------------------------------------------------------
+[[page]]
+name = "Eingaenge"
+
+[[page.knob]]
+label = "Mikrofon"
+icon = "XLR"
+color = "#f0b030"
+target = "hw:mic"
+
+[[page.knob]]
+label = "Line In"
+icon = "IN"
+color = "#80f020"
+target = "hw:linein"
+
+[[page.knob]]
+label = "Discord"
+icon = "D"
+color = "#5868f0"
+target = "app:discord"
+step = 0.5                        # Prozent je Zaehlschritt
+
+[[page.knob]]
+label = "Titel"
+icon = "♪"
+color = "#e060a0"
+left = { media = "previous" }
+right = { media = "next" }
+press = { media = "play-pause" }
+
+[[page.key]]
+label = "Browser"
+icon = "app:firefox"
+press = { run = "firefox" }
+
+[[page.key]]
+label = "Dunkel"
+icon = "☾"
+press = { brightness = -20 }
+
+[[page.key]]
+label = ""
+
+[[page.key]]
+label = "Zurueck"
+icon = "1"
+press = { page = "Mixer" }
