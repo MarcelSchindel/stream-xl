@@ -21,8 +21,9 @@
 | 🎚️ **Mixer** | Live-Pegel und Lautstärke für Kanäle, Programme und Mikrofon |
 | 🖱️ **Ziehen statt Tippen** | Programme und Aktionen einfach auf Regler und Tasten legen |
 | 🎨 **Eigenes Display** | Seiten, Farben, Bilder und die Symbole deiner Programme |
-| 🔀 **Feste Kanäle** | Discord immer auf Chat, Spotify immer auf Music |
+| 🔀 **Feste Kanäle** | Programme landen automatisch auf ihrem Kanal, etwa Discord auf Chat |
 | 🔌 **Verbindungen** | Discord, OBS, Home Assistant und Twitch |
+| ⬆️ **Updates** | Neue Versionen direkt in der App installieren |
 | ⚡ **Sparsam** | In Rust geschrieben, der Dienst braucht rund 1 % eines CPU-Kerns |
 
 ## Installieren
@@ -35,7 +36,6 @@ sudo pacman -U stream-xl-x86_64.pkg.tar.zst
 ```
 
 **Stream XL** im Startmenü öffnen, fertig. Den Rest richtet die App beim ersten Start ein.
-Neue Versionen meldet sie selbst und installiert sie auf Knopfdruck.
 
 <details>
 <summary>Entfernen, selbst bauen</summary>
@@ -55,17 +55,21 @@ cd linux && makepkg -si                       # aus dem Quellcode bauen
 | --- | --- |
 | **Discord** | Mikro, Kopfhörer, Lautstärke, auflegen |
 | **OBS** | Szenen, Quellen, Aufnahme, Stream, Lautstärke |
-| **Home Assistant** | Licht (auch Hue), Schalter, Szenen, Rollläden |
+| **Home Assistant** | Licht (auch Hue), Schalter, Szenen, Medienplayer, Rollläden, Skripte |
 | **Twitch** | Clip, Marker, Chatnachricht |
+| **Spotify und Co.** | Play/Pause, Titel wechseln, Lautstärke, ganz ohne Einrichtung |
 
-Eingerichtet wird alles in der App unter **Verbindungen**. Zugangsdaten bleiben auf deinem Rechner.
+Eingerichtet wird alles in der App unter **Verbindungen**, jeweils mit kurzer Anleitung.
+Zugangsdaten liegen nur auf deinem Rechner, lesbar nur für deinen Benutzer.
 
 ## Stand
 
-- ✅ Display, Regler, Tasten und Pegel am echten Gerät (CachyOS in VMware)
-- ✅ OBS und Home Assistant gegen die echten Programme getestet
-- ✅ Anmeldung bei Discord und Twitch mit echten Konten
-- 🧪 Ton direkt über das Gerät, ohne VM
+| | |
+| --- | --- |
+| ✅ | Display, Regler, Tasten und Pegel am echten Gerät, in einer CachyOS-VM |
+| ✅ | Discord, OBS, Home Assistant und Twitch verbunden |
+| 🧪 | Ton direkt über das Gerät, ohne VM |
+| 🚧 | Creator- und Audience-Mix getrennt regeln |
 
 ## Für Entwickler
 
